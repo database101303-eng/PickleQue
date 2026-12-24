@@ -477,7 +477,17 @@
     return shell("live", `<div class="display-head"><div><div class="eyebrow">PICKLEQUE · VENUE LIVE BOARD</div><h1>Live Court & Queue Status</h1><p class="muted">Follow the matches and see your place in line.</p></div><div class="row"><span class="pill"><i class="dot"></i> LIVE</span><a class="btn" href="#/register" data-go="/register">＋ Register</a></div></div><div class="between" style="margin-bottom:12px"><div><h2 style="font:800 17px Manrope;margin:0">Courts in play</h2><p class="muted" style="font-size:11px">Three courts · 20-minute sessions</p></div><small class="muted">Last updated ${lastUpdated}</small></div><div class="grid court-grid">${courtCards}</div><div class="section-head" style="margin-top:26px"><div><h2>Waiting players</h2><p>Next players are highlighted in each category.</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div><div class="grid display-queues">${queueList("Novice")}${queueList("Beginner")}</div><div class="footer" style="padding-top:24px">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "");
   }
 
+  function deviceId() {
+    let id = localStorage.getItem("pq_device");
+    if (!id) {
+      id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
+      localStorage.setItem("pq_device", id);
+    }
+    return id;
+  }
   function renderRegister() {
+    const mine = !isAdminFile && data.players.find((p) => p.code === localStorage.getItem("pq_my_code"));
+    if (mine) return shell("register", `<div class="narrow card form-card pq-card"><h1>You're already registered</h1><p>This device is registered to ${esc(mine.name)} (${esc(mine.code)}).</p><a class="btn" href="#/status?code=${esc(mine.code)}" data-go="/status?code=${esc(mine.code)}">View my status</a></div>`);
     return shell(
       "register",
       `<div class="narrow card form-card pq-card"><div class="eyebrow">Player check-in</div><h1>Ready to play?</h1><p>Join the PickleQue line-up. Choose your level, add a photo if you'd like, and we'll take care of the queue.</p><form id="register-form"><div class="photo-picker"><div id="photo-preview" class="avatar" style="width:64px;height:64px;font-size:17px">PQ</div><div><strong style="font-size:13px">Your player photo</strong><p>JPG, PNG or WEBP · Max 5 MB</p><label for="photo-file">＋ Upload photo</label><input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></div><button type="button" id="remove-photo" class="btn ghost small" style="margin-left:auto">Remove</button></div><div class="field"><label for="player-name">Full name</label><input id="player-name" name="name" placeholder="e.g. Alex Santos" maxlength="60" required autocomplete="name"></div><div class="field"><label for="player-level">Playing level</label><select id="player-level" name="level" required><option value="">Select your level</option><option>Novice</option><option>Beginner</option></select><div class="hint">Novice and Beginner players are queued separately.</div></div><label class="row" style="align-items:flex-start;font-size:11px;color:var(--muted);margin:0 0 18px"><input type="checkbox" required style="margin-top:2px"> I confirm my details are correct and agree to appear on the public queue display.</label><button class="btn" type="submit" style="width:100%">Join the queue <span>→</span></button></form><div id="registration-result"></div></div>`,
@@ -899,7 +909,8 @@
     }
     const player = { id, code, name, level, photo: photoUrl, status: "waiting", createdAt: new Date().toISOString() };
     if (supabaseClient) {
-      const { data: result, error } = await supabaseClient.rpc("pq_register_player", { p_player: player });
+      const { data: result, error } = await supabaseClient.rpc("pq_register_player", { p_player: { ...player, deviceId: deviceId() } });
+      if (error?.message?.includes("DEVICE_USED")) { toast("This device has already registered a player. Please ask the admin."); return; }
       if (error) { console.error(error); toast(error.message?.includes("already") ? "This player is already registered." : "Registration could not be saved. Please try again."); return; }
       await refreshCloudState(false);
       const registered = data.players.find(x => x.id === id) || result?.player || player;
@@ -911,6 +922,7 @@
   function showRegistrationSuccess(p) {
     const result = $("#registration-result"); if (!result) return;
     const code = p.code, name = p.name, level = p.level;
+    if (!isAdminFile) localStorage.setItem("pq_my_code", code);
     result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">You're checked in</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">Your registration code is ready. Keep it to check your status.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—")}</strong></div><div><small>STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><button class="btn" id="status-now" data-code="${esc(code)}" style="width:100%">View my live status →</button></div>`;
     try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
     const rf = $("#register-form"); if (rf) rf.reset(); selectedPhoto = ""; selectedPhotoFile = null; const prev = $("#photo-preview"); if (prev) prev.textContent = "PQ"; toast("Successfully joined the queue!");
