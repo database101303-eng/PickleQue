@@ -222,11 +222,11 @@
         <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}"><span>☷</span>Live Queue</a>
         <a href="#/register" data-go="/register" class="${active === "register" ? "active" : ""}"><span>＋</span>Player check-in</a>
         <a href="#/status" data-go="/status" class="${active === "status" ? "active" : ""}"><span>▣</span>Player status</a>
-        ${active === "queue" ? `<a href="#/admin/queue" data-go="/admin/queue" class="${active === "queue" ? "active" : ""}"><span>▤</span>Queue operations</a><a href="#/admin" data-go="/admin"><span>▦</span>Admin dashboard</a>` : ""}
+        ${isAdminFile ? `<a href="#/admin/queue" data-go="/admin/queue" class="${active === "queue" ? "active" : ""}"><span>▤</span>Queue operations</a><a href="#/admin" data-go="/admin"><span>▦</span>Admin dashboard</a>` : ""}
       </nav>
       <div class="sidebar-bottom">
-        <div class="side-avatar">${active === "queue" ? "A" : "P"}</div>
-        <div><b>${active === "queue" ? "Administrator" : "Player portal"}</b><small>PickleQue venue</small></div>
+        <div class="side-avatar">${isAdminFile ? "A" : "P"}</div>
+        <div><b>${isAdminFile ? "Administrator" : "Player portal"}</b><small>PickleQue venue</small></div>
       </div>
     </aside>`;
   }
@@ -579,10 +579,10 @@
     const r = route();
     const app = $("#app");
     const adminPage = ["admin", "login", "queue"].includes(r);
-    if (adminPage !== isAdminFile) {
+    if (adminPage && !isAdminFile) {
       const paths = { admin: "/admin", login: "/admin/login", queue: "/admin/queue", live: "/live", register: "/register", status: "/status" };
       const hash = location.hash.startsWith("#/") ? location.hash : "#" + paths[r];
-      location.replace((adminPage ? "admin.html" : "index.html") + hash);
+      location.replace("admin.html" + hash);
       return;
     }
     const samePage = r === drawnRoute;
@@ -642,8 +642,7 @@
       if (goEl) {
         e.preventDefault();
         const path = goEl.dataset.go;
-        if (isAdminFile && !path.startsWith("/admin")) window.open("index.html#" + path, "_blank");
-        else go(path);
+        go(path);
         return;
       }
       const actEl = e.target.closest("[data-action]");
