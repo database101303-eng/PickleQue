@@ -177,7 +177,9 @@
     </span>`;
   }
 
+  const isAdminFile = document.documentElement.hasAttribute("data-admin");
   function route() {
+    if (isAdminFile && !location.hash.startsWith("#/")) return "admin";
     const raw = location.hash.startsWith("#/")
       ? location.hash.slice(1)
       : location.pathname;
@@ -542,7 +544,7 @@
           <div class="card stat pq-card"><div class="stat-label">On court</div><div class="stat-value">${activeMatches().length * 4}</div><div class="stat-note">Players in active matches</div></div>
           <div class="card stat pq-card"><div class="stat-label">Completed matches</div><div class="stat-value">${data.history.length}</div><div class="stat-note">Session history</div></div>
         </div>
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
         <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Automatically create four-player matches when a court is free.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Resume automation" : "Ⅱ Pause automation"}</button></div></section>
         <div class="grid two">
           <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="queue-list">${
@@ -576,6 +578,13 @@
     data = load();
     const r = route();
     const app = $("#app");
+    const adminPage = ["admin", "login", "queue"].includes(r);
+    if (adminPage !== isAdminFile) {
+      const paths = { admin: "/admin", login: "/admin/login", queue: "/admin/queue", live: "/live", register: "/register", status: "/status" };
+      const hash = location.hash.startsWith("#/") ? location.hash : "#" + paths[r];
+      location.replace((adminPage ? "admin.html" : "index.html") + hash);
+      return;
+    }
     const samePage = r === drawnRoute;
     drawnRoute = r;
     drawnSig = cloudSig;
@@ -604,7 +613,7 @@
       page.classList.add("pq-enter");
     }
     if (r === "admin" && window.QRCode && $("#registration-qr")) {
-      try { new QRCode($("#registration-qr"), { text: location.origin + location.pathname + "#/register", width: 140, height: 140 }); } catch {}
+      try { new QRCode($("#registration-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register", width: 140, height: 140 }); } catch {}
     }
     bind();
     tickWaits();
@@ -902,7 +911,7 @@
     const result = $("#registration-result"); if (!result) return;
     const code = p.code, name = p.name, level = p.level;
     result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">You're checked in</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">Your registration code is ready. Keep it to check your status.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—")}</strong></div><div><small>STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><button class="btn" id="status-now" data-code="${esc(code)}" style="width:100%">View my live status →</button></div>`;
-    try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
+    try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
     const rf = $("#register-form"); if (rf) rf.reset(); selectedPhoto = ""; selectedPhotoFile = null; const prev = $("#photo-preview"); if (prev) prev.textContent = "PQ"; toast("Successfully joined the queue!");
   }
 
