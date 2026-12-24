@@ -641,7 +641,9 @@
       const goEl = e.target.closest("[data-go]");
       if (goEl) {
         e.preventDefault();
-        go(goEl.dataset.go);
+        const path = goEl.dataset.go;
+        if (isAdminFile && !path.startsWith("/admin")) window.open("index.html#" + path, "_blank");
+        else go(path);
         return;
       }
       const actEl = e.target.closest("[data-action]");
