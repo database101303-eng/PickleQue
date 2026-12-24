@@ -1999,3 +1999,6 @@ tr:hover td {
     grid-template-columns: 1fr;
   }
 }
+
+/* Redraws of the same page must not replay entrance animations */
+.no-anim .pq-page, .no-anim .pq-card, .no-anim .pq-row, .no-anim .pq-login { animation: none !important; }
