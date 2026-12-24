@@ -29,7 +29,7 @@
       .join("")
       .toUpperCase();
   const avatar = (p, cls = "avatar") =>
-    `<div class="${cls}">${p.photo ? `<img src="${p.photo}" alt="${esc(p.name)}">` : esc(initials(p.name))}</div>`;
+    `<div class="${cls}">${p.photo ? `<img src="${esc(p.photo)}" alt="${esc(p.name)}">` : esc(initials(p.name))}</div>`;
   const defaultData = () => ({
     players: [],
     matches: [],
@@ -43,6 +43,15 @@
     { id: uid(), label: "Queue 1", playerIds: [] },
     { id: uid(), label: "Queue 2", playerIds: [] },
   ];
+  function link(d) {
+    for (const m of Object.values(d.active || {})) {
+      const i = d.matches.findIndex((x) => x.id === m.id);
+      if (i >= 0) d.matches[i] = m; else d.matches.unshift(m);
+    }
+    for (const h of d.history || [])
+      h.names ||= (h.playerIds || []).map((id) => d.players.find((p) => p.id === id)?.name || "Player");
+    return d;
+  }
   function load() {
     try {
       const d = {
@@ -60,7 +69,7 @@
           if (!Array.isArray(s.playerIds)) s.playerIds = [];
         });
       }
-      return d;
+      return link(d);
     } catch {
       return defaultData();
     }
@@ -83,20 +92,31 @@
     const { data: row, error } = await supabaseClient.from("pickleque_state").select("data").eq("id", 1).maybeSingle();
     if (error) { console.error("PickleQue cloud read:", error); return; }
     if (row?.data) {
-      if (row.data.serverNow) serverTimeOffsetMs = Date.parse(row.data.serverNow) - Date.now();
-      data = { ...defaultData(), ...row.data }; localStorage.setItem(KEY, JSON.stringify(data));
+      
+      data = link({ ...defaultData(), ...row.data }); localStorage.setItem(KEY, JSON.stringify(data));
     }
     cloudReady = true;
     if (shouldRender) render();
   }
+  let saveChain = Promise.resolve();
+  const savedRevs = new Map();
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
       window.dispatchEvent(new Event("pq-change"));
       if (supabaseClient && cloudReady) {
-        supabaseClient.rpc("pq_save_state", { p_data: data }).then(({ error }) => {
-          if (error) { console.error("PickleQue cloud save:", error); toast("Cloud save failed. Check admin access and Supabase setup."); }
-        });
+        const snapshot = JSON.parse(JSON.stringify(data));
+        saveChain = saveChain.then(async () => {
+          let rev = snapshot.rev || 0;
+          while (savedRevs.has(rev)) rev = savedRevs.get(rev);
+          const { data: res, error } = await supabaseClient.rpc("pq_save_state", { p_data: { ...snapshot, rev } });
+          if (!error && res.rev !== rev) savedRevs.set(rev, res.rev);
+          if (error) {
+            console.error("PickleQue cloud save:", error);
+            toast(error.message?.includes("STALE") ? "The queue just changed. Please do that again." : "Cloud save failed. Check admin access and Supabase setup.");
+          }
+          await refreshCloudState(true);
+        }).catch(console.error);
       }
       return true;
     } catch (err) {
@@ -153,17 +173,18 @@
       : location.pathname;
     let p = raw.split("?")[0].replace(/\/$/, "");
     if (p.endsWith("/index.html") || p === "" || p === "/") p = "/live";
+    if (p.endsWith("/admin/queue")) return "queue";
     return p.endsWith("/admin/login")
       ? "login"
       : p.endsWith("/admin")
         ? "admin"
         : p.endsWith("/register")
           ? "register"
-          : p.endsWith("/live")
+          : p.endsWith("/live") || p.endsWith("/queue")
             ? "live"
             : p.endsWith("/status")
             ? "status"
-            : "queue";
+            : "live";
   }
   function go(path) {
     try {
@@ -482,7 +503,7 @@
       <nav class="side-nav">
         <a href="#/admin" data-go="/admin" class="active"><span>▦</span>Overview</a>
         <a href="#/live" data-go="/live"><span>☷</span>Public board</a>
-        <a href="#/queue" data-go="/queue"><span>▤</span>Queue operations</a>
+        <a href="#/admin/queue" data-go="/admin/queue"><span>▤</span>Queue operations</a>
         <a href="#/register" data-go="/register"><span>＋</span>Player check-in</a>
       </nav>
       <div class="sidebar-bottom">
@@ -520,8 +541,8 @@
           }</div></section>
         </div>
         <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Active courts</h2><p>Only Court 1, Court 2, and Court 3 are available.</p></div></div><div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c], true) : `<div class="match pq-card"><div class="between"><b>${c}</b><span class="pill">Available</span></div><p class="muted" style="font-size:12px">Ready for assignment</p></div>`)).join("")}</div></section>
-        <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Registered players</h2><p>Manage profiles and queue status</p></div><div class="row"><input id="admin-player-search" type="search" placeholder="Search player name..." style="max-width:190px"><select id="admin-player-level" style="max-width:130px"><option value="all">All categories</option><option value="Novice">Novice</option><option value="Beginner">Beginner</option></select><button class="btn small secondary" data-action="export">↓ Export CSV</button><button class="btn small ghost" data-action="reset">Reset session</button></div></div><div class="table-wrap"><table><thead><tr><th>Player</th><th>Level</th><th>Code</th><th>Registered</th><th>Status</th><th>Queue controls</th></tr></thead><tbody>${players.length ? players.map((p) => `<tr data-player-name="${esc(p.name.toLowerCase())}" data-player-level="${esc(p.level)}"><td><div class="player-cell">${avatar(p)}<b>${esc(p.name)}</b></div></td><td>${esc(p.level)}</td><td>${esc(p.code)}</td><td>${new Date(p.createdAt).toLocaleString()}</td><td>${esc(statusLabel(p))}</td><td><div class="row"><button class="btn small secondary" data-action="edit-photo" data-id="${p.id}">Photo</button>${p.photo ? `<button class="btn small ghost" data-action="remove-photo" data-id="${p.id}">Clear photo</button>` : ""}${p.status === "waiting" ? `<button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button>` : p.status === "skipped" ? `<button class="btn small secondary" data-action="requeue" data-id="${p.id}">Requeue</button>` : ""}<button class="btn small danger" data-action="remove-player" data-id="${p.id}">×</button></div></td></tr>`).join("") : '<tr><td colspan="6" class="muted">No registrations yet.</td></tr>'}</tbody></table></div></section>
-        <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Match history</h2><p>${data.history.length} completed matches</p></div><button class="btn small secondary" data-action="history-csv">↓ Export history</button></div>${data.history.length ? data.history.map((m) => `<div class="player-row pq-row"><span class="court">${esc(m.court)}</span><div class="player-meta"><strong>${esc(m.level)} · ${m.names.map(esc).join(", ")}</strong><small>${new Date(m.startedAt).toLocaleString()} · Completed ${new Date(m.endedAt).toLocaleTimeString()}</small></div></div>`).join("") : '<div class="empty">Completed matches will appear here.</div>'}</section>
+        <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Registered players</h2><p>Manage profiles and queue status</p></div><div class="row"><input id="admin-player-search" type="search" placeholder="Search player name..." style="max-width:190px"><select id="admin-player-level" style="max-width:130px"><option value="all">All categories</option><option value="Novice">Novice</option><option value="Beginner">Beginner</option></select><button class="btn small secondary" data-action="export">↓ Export CSV</button><button class="btn small ghost" data-action="reset">Reset session</button></div></div><div class="table-wrap"><table><thead><tr><th>Player</th><th>Level</th><th>Code</th><th>Registered</th><th>Status</th><th>Queue controls</th></tr></thead><tbody>${players.length ? players.map((p) => `<tr data-player-name="${esc(p.name.toLowerCase())}" data-player-level="${esc(p.level)}"><td><div class="player-cell">${avatar(p)}<b>${esc(p.name)}</b></div></td><td>${esc(p.level)}</td><td>${esc(p.code)}</td><td>${new Date(p.createdAt).toLocaleString()}</td><td>${esc(statusLabel(p))}</td><td><div class="row"><button class="btn small secondary" data-action="edit-photo" data-id="${p.id}">Photo</button>${p.photo ? `<button class="btn small ghost" data-action="remove-photo" data-id="${p.id}">Clear photo</button>` : ""}${p.status === "waiting" ? `<button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button>` : ["skipped", "done"].includes(p.status) ? `<button class="btn small secondary" data-action="requeue" data-id="${p.id}">Requeue</button>` : ""}<button class="btn small danger" data-action="remove-player" data-id="${p.id}">×</button></div></td></tr>`).join("") : '<tr><td colspan="6" class="muted">No registrations yet.</td></tr>'}</tbody></table></div></section>
+        <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Match history</h2><p>${data.history.length} completed matches</p></div><button class="btn small secondary" data-action="history-csv">↓ Export history</button></div>${data.history.length ? data.history.map((m) => `<div class="player-row pq-row"><span class="court">${esc(m.court)}</span>${(m.playerIds || []).map(playerById).filter(Boolean).map((x) => avatar(x)).join("")}<div class="player-meta"><strong>${esc(m.level)} · ${m.names.map(esc).join(", ")}</strong><small>${new Date(m.startedAt).toLocaleString()} · Completed ${new Date(m.endedAt).toLocaleTimeString()}</small></div></div>`).join("") : '<div class="empty">Completed matches will appear here.</div>'}</section>
       </main>
       <div class="footer">© ${new Date().getFullYear()} PickleQue · Admin console</div>
     </div>`;
@@ -843,7 +864,6 @@
     result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">You're checked in</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">Your registration code is ready. Keep it to check your status.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—")}</strong></div><div><small>STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><button class="btn" id="status-now" data-code="${esc(code)}" style="width:100%">View my live status →</button></div>`;
     try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
     const rf = $("#register-form"); if (rf) rf.reset(); selectedPhoto = ""; selectedPhotoFile = null; const prev = $("#photo-preview"); if (prev) prev.textContent = "PQ"; toast("Successfully joined the queue!");
-    if (supabaseClient) setTimeout(() => go("/live"), 4500);
   }
 
   function checkStatus(e) {
@@ -1171,7 +1191,8 @@
         }
       });
       delete data.active[m.court];
-      autoAssign();
+      data.paused = true;
+      toast("Players recalled. Automation is paused; resume it when ready.");
       save();
       render();
       return;
@@ -1258,7 +1279,17 @@
       inp.type = "file";
       inp.accept = "image/jpeg,image/png,image/webp";
       inp.onchange = () =>
-        photoData(inp.files[0], (url) => {
+        photoData(inp.files[0], async (url) => {
+          if (supabaseClient) {
+            const bucket = supabaseClient.storage.from(pqConfig.storageBucket || "player-photos");
+            const path = `${p.id}/${Date.now()}.jpg`;
+            const { error } = await bucket.upload(path, await (await fetch(url)).blob(), { contentType: "image/jpeg" });
+            if (error) { toast("Photo upload failed. Please try again."); return; }
+            url = bucket.getPublicUrl(path).data.publicUrl;
+            data = load();
+            p = playerById(p.id);
+            if (!p) return;
+          }
           p.photo = url;
           save();
           render();
@@ -1315,7 +1346,7 @@
   function downloadCSV(rows, name) {
     const csv = rows
       .map((r) =>
-        r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(","),
+        r.map((v) => '"' + String(v ?? "").replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"').join(","),
       )
       .join("\r\n");
     const a = document.createElement("a");
@@ -1336,8 +1367,7 @@
     if (error) { console.error("PickleQue queue processor:", error); return; }
     if (nextState) {
       if (nextState.serverNow) serverTimeOffsetMs = Date.parse(nextState.serverNow) - Date.now();
-      data = { ...defaultData(), ...nextState };
-      localStorage.setItem(KEY, JSON.stringify(data));
+      await refreshCloudState(false);
       if ((route() === "queue" || route() === "live" || route() === "admin") && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "")) render();
     }
   }, 5000);
