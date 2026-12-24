@@ -220,6 +220,7 @@
         <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}"><span>☷</span>Live Queue</a>
         <a href="#/register" data-go="/register" class="${active === "register" ? "active" : ""}"><span>＋</span>Player check-in</a>
         <a href="#/status" data-go="/status" class="${active === "status" ? "active" : ""}"><span>▣</span>Player status</a>
+        ${sessionStorage.getItem(SESSION) === "yes" ? `<a href="#/admin/queue" data-go="/admin/queue" class="${active === "queue" ? "active" : ""}"><span>▤</span>Queue operations</a><a href="#/admin" data-go="/admin"><span>▦</span>Admin dashboard</a>` : ""}
       </nav>
       <div class="sidebar-bottom">
         <div class="side-avatar">P</div>
