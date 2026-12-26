@@ -43,11 +43,16 @@
     { id: "q1", label: "Queue 1", playerIds: [] },
     { id: "q2", label: "Queue 2", playerIds: [] },
   ];
+  // Queue numbers always follow board order: delete Queue 2 and Queue 3 becomes Queue 2.
+  function renumberQueues(slots) {
+    slots.forEach((s, i) => { s.label = "Queue " + (i + 1); });
+  }
   function link(d) {
     d.players = (d.players || []).map(p => ({ gamesPlayed: 0, ...p, gamesPlayed: Number(p.gamesPlayed || 0) }));
     d.stack ||= {};
     for (const lv of ["Novice", "Beginner"]) {
       if (!d.stack[lv]?.length) d.stack[lv] = defaultSlots();
+      renumberQueues(d.stack[lv]);
       for (const slot of d.stack[lv]) {
         slot.playerIds = (slot.playerIds || []).filter((id) => d.players.some((p) => p.id === id && p.status === "waiting")).slice(0, 4);
         // Protection is sticky: full legacy queues become protected, and an
@@ -326,6 +331,7 @@
     const slots = data.stack[level];
     const slot = { id: uid(), label: "Queue " + (slots.length + 1), playerIds: [], protected: false };
     slots.splice(Math.max(0, Math.min(index, slots.length)), 0, slot);
+    renumberQueues(slots);
     return slot;
   }
   function refreshQueueProtection(slot) {
@@ -364,6 +370,43 @@
         refreshQueueProtection(slot);
       }
     }
+  }
+
+  // Randomly mixes players across the queues made up only of returning players
+  // of this level. Each queue keeps its position, size and protected status.
+  // Newcomer and mixed-level queues are left alone.
+  function shuffleReturningQueues(level) {
+    const slots = data.stack[level].filter(s => s.playerIds.length && s.playerIds.every(id => {
+      const p = playerById(id);
+      return p && p.level === level && Number(p.gamesPlayed || 0) > 0;
+    }));
+    const ids = slots.flatMap(s => s.playerIds);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    slots.forEach(s => { s.playerIds = ids.splice(0, s.playerIds.length); });
+  }
+  function queueFinishedPlayers(players) {
+    insertReturningPlayers(players);
+    new Set(players.map(p => p.level)).forEach(shuffleReturningQueues);
+  }
+  // Places players from timer-ended matches, whichever device ended the match.
+  function queueTimerFinished() {
+    const ended = (data.history || []).filter(h => h.completionReason === "timer" && !h.queued);
+    if (!ended.length) return false;
+    const stacked = stackedIds();
+    const players = [];
+    ended.forEach(h => {
+      h.queued = true;
+      h.playerIds.forEach(id => {
+        const p = playerById(id);
+        // joinedAt equals endedAt only if nothing has happened to them since.
+        if (p && p.status === "waiting" && p.joinedAt === h.endedAt && !stacked.has(id)) players.push(p);
+      });
+    });
+    queueFinishedPlayers(players);
+    return true;
   }
 
   /* ---------- Shared cards ---------- */
@@ -1052,6 +1095,7 @@
         return;
       }
       data.stack[level] = slots.filter((s) => s.id !== slotId);
+      renumberQueues(data.stack[level]);
       save();
       render();
       return;
@@ -1299,7 +1343,7 @@
           slot.playerIds = slot.playerIds.filter(
             (pid) => !m.playerIds.includes(pid),
           );
-      insertReturningPlayers(returningPlayers);
+      queueFinishedPlayers(returningPlayers);
       save();
       render();
       return;
@@ -1493,8 +1537,6 @@
     if (route() === "queue" || route() === "admin") render();
   }
   if (supabaseClient) setInterval(async () => {
-    const previousActive = Object.values(data.active || {}).filter(Boolean);
-    const previousPlayers = new Map((data.players || []).map(p => [p.id, Number(p.gamesPlayed || 0)]));
     const { data: nextState, error } = await supabaseClient.rpc("pq_process_queue");
     if (error) { console.error("PickleQue queue processor:", error); return; }
     if (nextState) {
@@ -1502,18 +1544,7 @@
       await refreshCloudState(false);
       // The database timer processor only marks players waiting. The admin
       // client then places newly returned players into the waiting groups.
-      if (isAdminFile) {
-        const returnedIds = new Set();
-        const stillActive = new Set(Object.values(data.active || {}).filter(Boolean).map(m => m.id));
-        previousActive.filter(m => !stillActive.has(m.id)).forEach(m => m.playerIds.forEach(pid => {
-          const p = playerById(pid);
-          if (p && p.status === "waiting" && Number(p.gamesPlayed || 0) > (previousPlayers.get(pid) || 0)) returnedIds.add(pid);
-        }));
-        if (returnedIds.size) {
-          insertReturningPlayers([...returnedIds].map(playerById).filter(Boolean));
-          save();
-        }
-      }
+      if (isAdminFile && queueTimerFinished()) save();
       if (route() !== "register" && route() !== "status") render();
     }
   }, 5000);
