@@ -49,7 +49,7 @@ begin
     jsonb_build_object(
       'id', p_player->>'id', 'code', p_player->>'code', 'name', v_name,
       'level', v_level, 'photo', coalesce(p_player->>'photo',''),
-      'status', 'waiting', 'createdAt', clock_timestamp()
+      'status', 'waiting', 'gamesPlayed', 0, 'createdAt', clock_timestamp(), 'joinedAt', clock_timestamp()
     )
   ));
   update public.pickleque_state set data = v_state, updated_at = now() where id = 1;
@@ -91,80 +91,40 @@ declare
   v_state jsonb;
   v_active jsonb;
   v_players jsonb;
-  v_matches jsonb;
   v_history jsonb;
-  v_paused boolean;
   v_court text;
   v_match jsonb;
   v_pid text;
-  v_level text;
-  v_ids text[];
-  v_free text;
-  v_new_match jsonb;
-  v_now timestamptz;
-  v_count integer;
-  v_novice_oldest timestamptz;
-  v_beginner_oldest timestamptz;
-  r record;
+  v_now timestamptz := clock_timestamp();
 begin
-  v_now := clock_timestamp();
   select data into v_state from public.pickleque_state where id = 1 for update;
   v_active := coalesce(v_state->'active','{}'::jsonb);
   v_players := coalesce(v_state->'players','[]'::jsonb);
-  v_matches := coalesce(v_state->'matches','[]'::jsonb);
   v_history := coalesce(v_state->'history','[]'::jsonb);
-  v_paused := coalesce((v_state->>'paused')::boolean,false);
 
+  -- Expired matches return every player to the waiting list; no court is auto-filled.
   foreach v_court in array array['Court 1','Court 2','Court 3'] loop
     v_match := v_active->v_court;
-    if v_match is not null and coalesce((v_match->>'started')::boolean,false) then
-      if coalesce((v_match->>'endsAt')::timestamptz, (v_match->>'startedAt')::timestamptz + interval '20 minutes') <= v_now then
-        for v_pid in select jsonb_array_elements_text(coalesce(v_match->'playerIds','[]'::jsonb)) loop
-          select coalesce(jsonb_agg(case when x->>'id'=v_pid then (x - 'matchId') || jsonb_build_object('status','done') else x end order by ord), '[]'::jsonb)
-            into v_players from jsonb_array_elements(v_players) with ordinality t(x,ord);
-        end loop;
-        v_history := jsonb_build_array(v_match || jsonb_build_object('endedAt',v_now,'completionReason','timer')) || v_history;
-        v_active := v_active - v_court;
-      end if;
+    if v_match is not null
+      and coalesce((v_match->>'started')::boolean,false)
+      and coalesce((v_match->>'endsAt')::timestamptz, (v_match->>'startedAt')::timestamptz + interval '20 minutes') <= v_now then
+      for v_pid in select jsonb_array_elements_text(coalesce(v_match->'playerIds','[]'::jsonb)) loop
+        select coalesce(jsonb_agg(case when x->>'id'=v_pid then
+          (x - 'matchId') || jsonb_build_object(
+            'status','waiting',
+            'gamesPlayed',coalesce((x->>'gamesPlayed')::integer,0)+1,
+            'joinedAt',v_now,
+            'createdAt',v_now
+          ) else x end order by ord), '[]'::jsonb)
+        into v_players from jsonb_array_elements(v_players) with ordinality t(x,ord);
+      end loop;
+      v_history := jsonb_build_array(v_match || jsonb_build_object('endedAt',v_now,'completionReason','timer')) || v_history;
+      v_active := v_active - v_court;
     end if;
   end loop;
 
-  if not v_paused then
-    foreach v_court in array array['Court 1','Court 2','Court 3'] loop
-      if v_active ? v_court then continue; end if;
-      v_level := null; v_ids := null;
-      select min(nullif(x->>'createdAt','')::timestamptz) into v_novice_oldest
-        from jsonb_array_elements(v_players) x where x->>'level'='Novice' and x->>'status'='waiting';
-      select min(nullif(x->>'createdAt','')::timestamptz) into v_beginner_oldest
-        from jsonb_array_elements(v_players) x where x->>'level'='Beginner' and x->>'status'='waiting';
-      if (select count(*) from jsonb_array_elements(v_players) x where x->>'level'='Novice' and x->>'status'='waiting') >= 4
-         and (select count(*) from jsonb_array_elements(v_players) x where x->>'level'='Beginner' and x->>'status'='waiting') >= 4 then
-        v_level := case when v_novice_oldest <= v_beginner_oldest then 'Novice' else 'Beginner' end;
-      elsif (select count(*) from jsonb_array_elements(v_players) x where x->>'level'='Novice' and x->>'status'='waiting') >= 4 then
-        v_level := 'Novice';
-      elsif (select count(*) from jsonb_array_elements(v_players) x where x->>'level'='Beginner' and x->>'status'='waiting') >= 4 then
-        v_level := 'Beginner';
-      end if;
-      if v_level is null then continue; end if;
-      select array_agg(q.player_id) into v_ids from (
-        select x->>'id' as player_id
-        from jsonb_array_elements(v_players) x
-        where x->>'level'=v_level and x->>'status'='waiting'
-        order by nullif(x->>'createdAt','')::timestamptz nulls last
-        limit 4
-      ) q;
-      v_new_match := jsonb_build_object('id',gen_random_uuid()::text,'level',v_level,'court',v_court,'playerIds',to_jsonb(v_ids),'startedAt',v_now,'endsAt',v_now + interval '20 minutes','durationSeconds',1200,'started',true,'status','active');
-      for v_pid in select unnest(v_ids) loop
-        select coalesce(jsonb_agg(case when x->>'id'=v_pid then x || jsonb_build_object('status','playing','matchId',v_new_match->>'id') else x end order by ord),'[]'::jsonb)
-          into v_players from jsonb_array_elements(v_players) with ordinality t(x,ord);
-      end loop;
-      v_active := jsonb_set(v_active, array[v_court], v_new_match, true);
-      v_matches := jsonb_build_array(v_new_match) || v_matches;
-    end loop;
-  end if;
   v_state := jsonb_set(v_state,'{players}',v_players);
   v_state := jsonb_set(v_state,'{active}',v_active);
-  v_state := jsonb_set(v_state,'{matches}',v_matches);
   v_state := jsonb_set(v_state,'{history}',v_history);
   v_state := jsonb_set(v_state,'{serverNow}',to_jsonb(v_now::text),true);
   update public.pickleque_state set data=v_state, updated_at=now() where id=1;

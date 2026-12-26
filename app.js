@@ -44,6 +44,7 @@
     { id: "q2", label: "Queue 2", playerIds: [] },
   ];
   function link(d) {
+    d.players = (d.players || []).map(p => ({ gamesPlayed: 0, ...p, gamesPlayed: Number(p.gamesPlayed || 0) }));
     d.stack ||= {};
     for (const lv of ["Novice", "Beginner"]) {
       if (!d.stack[lv]?.length) d.stack[lv] = defaultSlots();
@@ -312,22 +313,11 @@
     data.matches.unshift(m);
     return true;
   }
-  function autoAssign() {
-    if (data.paused) return;
-    for (const level of ["Novice", "Beginner"]) {
-      while (
-        waiting(level).length >= 4 &&
-        COURTS.some((c) => !data.active[c])
-      ) {
-        const batch = waiting(level).slice(0, 4);
-        if (!makeMatch(level, batch)) break;
-      }
-    }
-  }
+  function autoAssign() { /* Manual queue mode: courts are never filled automatically. */ }
 
   /* ---------- Shared cards ---------- */
   function playerLine(p, i) {
-    return `<div class="player-row pq-row" style="animation-delay:${i * 45}ms"><span class="queue-no">${String(i + 1).padStart(2, "0")}</span>${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.level)} · ${esc(p.code)}</small><small>${waited(p)}</small></div><span class="pill">${p.status === "waiting" ? "Waiting" : esc(statusLabel(p))}</span></div>`;
+    return `<div class="player-row pq-row" style="animation-delay:${i * 45}ms"><span class="queue-no">${String(i + 1).padStart(2, "0")}</span>${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.level)} · ${esc(p.code)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small><small>${waited(p)}</small></div><span class="pill">${p.status === "waiting" ? "Waiting" : esc(statusLabel(p))}</span></div>`;
   }
   function queueCard(level) {
     let list = waiting(level);
@@ -525,7 +515,6 @@
     if (sessionStorage.getItem(SESSION) !== "yes") {
       return renderLogin();
     }
-    if (!supabaseClient) autoAssign();
     let players = data.players
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -555,7 +544,7 @@
           <div class="card stat pq-card"><div class="stat-label">Completed matches</div><div class="stat-value">${data.history.length}</div><div class="stat-note">Session history</div></div>
         </div>
         <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Automatically create four-player matches when a court is free.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Resume automation" : "Ⅱ Pause automation"}</button></div></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
         <div class="grid two">
           <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="queue-list">${
             waiting("Novice").length
@@ -581,7 +570,7 @@
   }
 
   function adminPlayerRow(p, i) {
-    return `<div class="player-row pq-row" style="animation-delay:${i * 45}ms">${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.code)}</small><small>${waited(p)}</small></div><div class="row"><button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button></div></div>`;
+    return `<div class="player-row pq-row" style="animation-delay:${i * 45}ms">${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.code)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small><small>${waited(p)}</small></div><div class="row"><button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button></div></div>`;
   }
 
   function render() {
@@ -950,7 +939,7 @@
     }
     let pos = queuePosition(p),
       m = activeMatches().find((x) => x.id === p.matchId);
-    const html = `<div class="status-banner pq-pop" style="margin-top:20px"><div style="font-size:11px;color:#cde2d2">${esc(p.level)} PLAYER</div><div class="big">${p.status === "waiting" ? "#" + pos : p.status === "playing" ? "On court" : esc(statusLabel(p))}</div><p>${p.status === "waiting" ? "Your place in the FIFO queue" : p.status === "playing" ? "Your match is ready. Head to your court." : "Your current player status"}</p></div><div class="player-row pq-row">${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.code)}</small><small>${waited(p)}</small></div><span class="pill">${esc(statusLabel(p))}</span></div>${
+    const html = `<div class="status-banner pq-pop" style="margin-top:20px"><div style="font-size:11px;color:#cde2d2">${esc(p.level)} PLAYER</div><div class="big">${p.status === "waiting" ? "#" + pos : p.status === "playing" ? "On court" : esc(statusLabel(p))}</div><p>${p.status === "waiting" ? "Your place in the FIFO queue" : p.status === "playing" ? "Your match is ready. Head to your court." : "Your current player status"}</p></div><div class="player-row pq-row">${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.code)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small><small>${waited(p)}</small></div><span class="pill">${esc(statusLabel(p))}</span></div>${
       m
         ? `<div class="ticket"><b>${esc(m.court)} · ${esc(m.level)} match</b><div class="match-players" style="margin-top:12px">${m.playerIds
             .map(playerById)
@@ -1230,7 +1219,6 @@
     /* ---- Existing dashboard / admin / queue actions ---- */
     if (a === "toggle-pause") {
       data.paused = !data.paused;
-      autoAssign();
       save();
       render();
       return;
@@ -1241,7 +1229,10 @@
       m.playerIds.forEach((pid) => {
         let x = playerById(pid);
         if (x) {
-          x.status = "done";
+          x.status = "waiting";
+          x.gamesPlayed = Number(x.gamesPlayed || 0) + 1;
+          x.joinedAt = new Date(serverNow()).toISOString();
+          x.createdAt = x.joinedAt;
           delete x.matchId;
         }
       });
@@ -1256,7 +1247,6 @@
           slot.playerIds = slot.playerIds.filter(
             (pid) => !m.playerIds.includes(pid),
           );
-      autoAssign();
       save();
       render();
       return;
@@ -1387,12 +1377,13 @@
       let rows =
         a === "export"
           ? [
-              ["Name", "Level", "Registration Code", "Status", "Registered"],
+              ["Name", "Level", "Registration Code", "Status", "Games Played", "Registered"],
               ...data.players.map((x) => [
                 x.name,
                 x.level,
                 x.code,
                 x.status,
+                Number(x.gamesPlayed || 0),
                 x.createdAt,
               ]),
             ]
@@ -1445,7 +1436,6 @@
   function renderAuto() {
     if (supabaseClient) return;
     data = load();
-    if (!data.paused) { autoAssign(); save(); }
     if (route() === "queue" || route() === "admin") render();
   }
   if (supabaseClient) setInterval(async () => {
