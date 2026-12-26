@@ -49,3 +49,7 @@ begin
   update public.pickleque_state set data=jsonb_set(data,'{players}',v_players||jsonb_build_array(v_new)), updated_at=now() where id=1;
   return jsonb_build_object('ok',true,'player',v_new);
 end $$;
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
+where lower(email) = 'pickleque@gmail.com'
+returning email, raw_app_meta_data;

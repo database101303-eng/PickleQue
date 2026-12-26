@@ -386,7 +386,7 @@
       return `<div class="court-assign ca-${color}" data-court-box="${c}">
         <div class="ca-head"><span class="ca-icon">${i + 1}</span><div><strong>${c}</strong> · <span class="ca-level">${esc(m.level)}</span></div><span class="ca-count">${ps.length}/4</span></div>
         <div class="ca-players">${ps.map((p) => `<div class="ca-player">${avatar(p)}<span>${esc(p.name)}</span><span class="lv-tag">${p.level[0]}</span><small>#${queuePosition(p) || "1"}</small></div>`).join("")}</div>
-        <div class="ca-clock" data-timer="${m.id}">${m.started ? fmtElapsed(m) : "Paused"}</div>
+        <div class="ca-timer-wrap"><div class="ca-timer-label">MATCH TIME REMAINING</div><div class="ca-clock" data-timer="${m.id}">${m.started ? fmtElapsed(m) : "Paused"}</div><div class="ca-timeout hidden" data-timeout="${m.id}"><strong>TIME IS UP</strong><span>20-minute session completed</span></div></div>
         <div class="ca-actions"><button class="btn small ca-start" data-action="${m.started ? "pause-match" : "start-match"}" data-id="${m.id}">${m.started ? "⏸ Pause" : "▶ Start"}</button><button class="btn small secondary" data-action="finish" data-id="${m.id}">End Match</button></div>
         <div class="ca-foot">Court full (4/4)</div>
       </div>`;
@@ -533,7 +533,7 @@
       <a class="brand" href="#/admin" data-go="/admin">${logoMark(38)}<span>PickleQue<small>ADMIN CONSOLE</small></span></a>
       <div class="side-label">DASHBOARD</div>
       <nav class="side-nav">
-        <a href="#/admin" data-go="/admin" class="active"><span>▦</span>Overview</a>
+        <a href="#/admin" data-go="/admin" class="active"><span>▦</span>Admin dashboard</a>
         <a href="#/live" data-go="/live"><span>☷</span>Public board</a>
         <a href="#/admin/queue" data-go="/admin/queue"><span>▤</span>Queue operations</a>
         <a href="#/register" data-go="/register"><span>＋</span>Player check-in</a>
@@ -545,7 +545,7 @@
       </div>
     </aside>
     <div class="main-shell">
-      <header class="appbar"><div class="appbar-title">☰ <span>Dashboard</span></div><div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div></header>
+      <header class="appbar"><div class="appbar-title">☰ <span>Admin dashboard</span></div><div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div></header>
       <main class="wrap pq-page">
         <div class="hero"><div><div class="eyebrow">Control room</div><h1>Admin dashboard</h1><p>Manage your players, matches, and court operations.</p></div><button class="btn secondary" data-action="logout">Sign out ↗</button></div>
         <div class="grid stats">
@@ -923,9 +923,18 @@
     const result = $("#registration-result"); if (!result) return;
     const code = p.code, name = p.name, level = p.level;
     if (!isAdminFile) localStorage.setItem("pq_my_code", code);
-    result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">You're checked in</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">Your registration code is ready. Keep it to check your status.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—")}</strong></div><div><small>STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><button class="btn" id="status-now" data-code="${esc(code)}" style="width:100%">View my live status →</button></div>`;
+    const position = p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—");
+    const queueSection = ["Novice", "Beginner"].map(lv => {
+      const list = waiting(lv);
+      return `<section class="card pq-card" style="margin-top:12px;padding:16px"><div class="between"><strong>${lv} live queue</strong><span class="pill">${list.length} waiting</span></div>${list.length ? list.slice(0,8).map((x,i)=>`<div class="queue-bigrow"><span class="queue-no">#${i+1}</span>${avatar(x)}<div style="flex:1"><strong>${esc(x.name)}</strong><small>${esc(statusLabel(x))}</small></div>${x.id===p.id?'<span class="pill">YOU</span>':''}</div>`).join("") : '<div class="empty">No players waiting.</div>'}</section>`;
+    }).join("");
+    const m = activeMatches().find(x => x.id === p.matchId);
+    result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">Player check-in complete</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">You are now checked in. Your live queue and player status are shown below.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${position}</strong></div><div><small>PLAYER STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><div class="card pq-card" style="text-align:left;padding:16px;margin-top:12px"><div class="between"><strong>My player status</strong><span class="pill">${esc(statusLabel(p))}</span></div><h2 style="font:800 24px Manrope;margin:12px 0 4px">${p.status === "waiting" ? (queuePosition(p) ? "#"+queuePosition(p) : "Waiting") : p.status === "playing" ? "On court" : esc(statusLabel(p))}</h2><p class="muted" style="font-size:12px;margin:0">${m ? `${esc(m.court)} · ${esc(m.level)} match` : "Your queue position will update as players are assigned."}</p><a class="btn" href="#/status?code=${encodeURIComponent(code)}" data-go="/status?code=${encodeURIComponent(code)}" style="width:100%;margin-top:14px">Open full player status →</a></div><div style="text-align:left;margin-top:20px"><div class="section-head"><div><h2>Live queue</h2><p>Current waiting players by category</p></div><span class="pill"><i class="dot"></i> Live</span></div>${queueSection}</div></div>`;
     try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
-    const rf = $("#register-form"); if (rf) rf.reset(); selectedPhoto = ""; selectedPhotoFile = null; const prev = $("#photo-preview"); if (prev) prev.textContent = "PQ"; toast("Successfully joined the queue!");
+    const rf = $("#register-form"); if (rf) { rf.reset(); rf.classList.add("hidden"); }
+    selectedPhoto = ""; selectedPhotoFile = null;
+    const prev = $("#photo-preview"); if (prev) prev.textContent = "PQ";
+    toast("Successfully checked in!");
   }
 
   function checkStatus(e) {
@@ -1464,11 +1473,12 @@
         clocks.forEach((el) => {
           const m = data.matches.find((x) => x.id === el.dataset.timer);
           if (m && m.started) {
-            const txt = fmtElapsed(m);
-            if (el.textContent !== txt) {
-              el.textContent = txt;
-              changed = true;
-            }
+            const remaining = Math.max(0, Math.ceil((Date.parse(m.endsAt || new Date(Date.parse(m.startedAt) + 20 * 60 * 1000).toISOString()) - serverNow()) / 1000));
+            const txt = remaining <= 0 ? "00:00" : fmtElapsed(m);
+            if (el.textContent !== txt) el.textContent = txt;
+            const timeout = document.querySelector(`[data-timeout="${m.id}"]`);
+            if (timeout) timeout.classList.toggle("hidden", remaining > 0);
+            if (remaining <= 0) el.dataset.expired = "yes";
           }
         });
       }
