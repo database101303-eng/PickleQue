@@ -426,6 +426,7 @@
                   ) => `<div class="stack-player" draggable="true" data-player="${p.id}" data-from-level="${level}" data-from-slot="${slot.id}">
           ${avatar(p)}<strong>${esc(p.name)}</strong>
           <span class="lv-tag">${p.level[0]}</span>
+          ${moveMenu(level, slot, p)}
           <button class="p-remove" data-action="unstack" data-level="${level}" data-slot="${slot.id}" data-id="${p.id}" title="Remove from slot">×</button>
         </div>`,
                 )
@@ -810,24 +811,14 @@
       zone.classList.remove("drag-over");
       const toLevel = zone.dataset.drop,
         toSlotId = zone.dataset.slot;
-      const toSlot = findSlot(toLevel, toSlotId);
-      if (!toSlot) return;
-      if (
-        toSlot.playerIds.length >= 4 &&
-        !(toLevel === dragFrom.level && toSlotId === dragFrom.slot)
-      ) {
-        toast("This queue slot already has 4 players.");
-        return;
-      }
-      const fromSlot = findSlot(dragFrom.level, dragFrom.slot);
-      if (fromSlot)
-        fromSlot.playerIds = fromSlot.playerIds.filter(
-          (id) => id !== dragPlayer,
-        );
-      if (!toSlot.playerIds.includes(dragPlayer))
-        toSlot.playerIds.push(dragPlayer);
-      save();
-      render();
+      moveQueuedPlayer(dragPlayer, dragFrom.level, dragFrom.slot, toLevel, toSlotId);
+    });
+
+    app.addEventListener("change", (e) => {
+      const el = e.target;
+      if (!el.classList.contains("p-move") || !el.value) return;
+      const [toLevel, toSlotId] = el.value.split("|");
+      moveQueuedPlayer(el.dataset.id, el.dataset.level, el.dataset.slot, toLevel, toSlotId);
     });
 
     /* Search dropdowns inside slots / court boxes */
@@ -851,6 +842,30 @@
       if (wrap && !wrap.contains(e.relatedTarget))
         wrap.querySelector(".search-results")?.classList.remove("open");
     });
+  }
+
+  function moveQueuedPlayer(playerId, fromLevel, fromSlotId, toLevel, toSlotId) {
+    const fromSlot = findSlot(fromLevel, fromSlotId);
+    const toSlot = findSlot(toLevel, toSlotId);
+    if (!toSlot || toSlot === fromSlot) return;
+    if (toSlot.playerIds.length >= 4) {
+      toast("This queue slot already has 4 players.");
+      return;
+    }
+    if (fromSlot) fromSlot.playerIds = fromSlot.playerIds.filter((id) => id !== playerId);
+    if (!toSlot.playerIds.includes(playerId)) toSlot.playerIds.push(playerId);
+    save();
+    render();
+  }
+
+  function moveMenu(level, slot, p) {
+    const options = ["Novice", "Beginner"].flatMap((lv) =>
+      data.stack[lv]
+        .filter((s) => s.id !== slot.id || lv !== level)
+        .filter((s) => s.playerIds.length < 4)
+        .map((s) => `<option value="${lv}|${s.id}">${lv} ${esc(s.label)}</option>`),
+    );
+    return `<select class="p-move" aria-label="Move ${esc(p.name)}" data-id="${p.id}" data-level="${level}" data-slot="${slot.id}" ${options.length ? "" : "disabled"}><option value="">Move</option>${options.join("")}</select>`;
   }
 
   function findSlot(level, slotId) {
@@ -1537,7 +1552,7 @@
       // The database timer processor only marks players waiting. The admin
       // client then places newly returned players into the waiting groups.
       if (isAdminFile && cloudReady && sessionStorage.getItem(SESSION) === "yes" && syncQueues()) save();
-      const searching = document.activeElement?.closest(".stack-search, .ca-search");
+      const searching = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "");
       if (route() !== "register" && route() !== "status" && !searching) render();
     }
   }, 5000);
