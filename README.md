@@ -71,3 +71,12 @@ For unattended rotation when **no browser is connected**, configure a Supabase S
 ## Local preview
 
 Run `python -m http.server 8080` in this folder and open `http://localhost:8080`. Without valid Supabase settings the original local demo mode remains available; it is not multi-device or production secure.
+
+
+## Queue protection and newcomer priority
+
+The queue board now stores a sticky `protected` flag on each queue slot. A queue becomes protected when it reaches four players; it keeps that status and its array position if the owner removes or moves a player. Newcomers are placed in an incomplete newcomer queue, or in a new queue ahead of incomplete returning-player groups. Returning players are placed into an existing incomplete returning group where possible, otherwise a new returning group is appended. Manual drag-and-drop and slot editing remain available and are not automatically reordered.
+
+For an existing Supabase deployment, run `supabase-queue-protection.sql` in the SQL Editor after the original schema. This updates the public registration RPC so a newcomer and their queue placement are written atomically. The browser code handles manual match completion and, from an admin browser, places players returned by the server-side match timer into waiting groups. The existing court timer and queue waiting-time display are not changed.
+
+**Source limitation:** the supplied project did not contain an automatic random-grouping function. Its Paddle Stacking board is a manual queue-slot editor and the public waiting list is FIFO. The updated returning-player placement therefore preserves existing slot order and fills incomplete returning groups in order; it does not invent a new random algorithm.

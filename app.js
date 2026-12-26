@@ -48,8 +48,12 @@
     d.stack ||= {};
     for (const lv of ["Novice", "Beginner"]) {
       if (!d.stack[lv]?.length) d.stack[lv] = defaultSlots();
-      for (const slot of d.stack[lv])
-        slot.playerIds = (slot.playerIds || []).filter((id) => d.players.some((p) => p.id === id && p.status === "waiting"));
+      for (const slot of d.stack[lv]) {
+        slot.playerIds = (slot.playerIds || []).filter((id) => d.players.some((p) => p.id === id && p.status === "waiting")).slice(0, 4);
+        // Protection is sticky: full legacy queues become protected, and an
+        // already-protected queue stays protected after manual edits.
+        slot.protected = !!slot.protected || slot.playerIds.length === 4;
+      }
     }
     for (const m of Object.values(d.active || {})) {
       const i = d.matches.findIndex((x) => x.id === m.id);
@@ -315,6 +319,53 @@
   }
   function autoAssign() { /* Manual queue mode: courts are never filled automatically. */ }
 
+  // Queue placement is deliberately separate from court assignment. Queue
+  // objects (and their existing wait display) stay in place unless a new slot
+  // must be inserted to give newcomers priority over returning groups.
+  function createQueueSlot(level, index = data.stack[level].length) {
+    const slots = data.stack[level];
+    const slot = { id: uid(), label: "Queue " + (slots.length + 1), playerIds: [], protected: false };
+    slots.splice(Math.max(0, Math.min(index, slots.length)), 0, slot);
+    return slot;
+  }
+  function refreshQueueProtection(slot) {
+    if (slot && slot.playerIds.length >= 4) slot.protected = true;
+  }
+  function insertNewcomer(p) {
+    const slots = data.stack[p.level];
+    // Reuse the first incomplete newcomer queue. Never put a newcomer into
+    // a protected queue, even if manual removal has left an empty space.
+    let slot = slots.find(s => !s.protected && s.playerIds.length < 4 &&
+      s.playerIds.every(id => Number(playerById(id)?.gamesPlayed || 0) === 0));
+    if (!slot) {
+      // Place a fresh newcomer queue after all protected queues, but before
+      // incomplete returning-player groups. If everything is protected it
+      // naturally becomes the bottom queue.
+      let lastProtected = -1;
+      slots.forEach((s, i) => { if (s.protected) lastProtected = i; });
+      const index = lastProtected + 1;
+      slot = createQueueSlot(p.level, index);
+    }
+    if (slot.playerIds.length < 4 && !slot.playerIds.includes(p.id)) slot.playerIds.push(p.id);
+    refreshQueueProtection(slot);
+  }
+  function insertReturningPlayers(players) {
+    const byLevel = { Novice: [], Beginner: [] };
+    players.forEach(p => { if (p && byLevel[p.level]) byLevel[p.level].push(p); });
+    for (const level of ["Novice", "Beginner"]) {
+      for (const p of byLevel[level]) {
+        const slots = data.stack[level];
+        // Fill the oldest incomplete unprotected group first. Do not move
+        // existing slots: this preserves their relative waiting priority.
+        let slot = slots.find(s => !s.protected && s.playerIds.length < 4 &&
+          s.playerIds.some(id => Number(playerById(id)?.gamesPlayed || 0) > 0));
+        if (!slot) slot = createQueueSlot(level);
+        if (!slot.playerIds.includes(p.id) && slot.playerIds.length < 4) slot.playerIds.push(p.id);
+        refreshQueueProtection(slot);
+      }
+    }
+  }
+
   /* ---------- Shared cards ---------- */
   function playerLine(p, i) {
     return `<div class="player-row pq-row" style="animation-delay:${i * 45}ms"><span class="queue-no">${String(i + 1).padStart(2, "0")}</span>${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.level)} · ${esc(p.code)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small><small>${waited(p)}</small></div><span class="pill">${p.status === "waiting" ? "Waiting" : esc(statusLabel(p))}</span></div>`;
@@ -335,7 +386,7 @@
     return `<div class="stack-slot" data-level="${level}" data-slot="${slot.id}">
       <div class="stack-slot-head">
         <div class="stack-slot-title"><span class="drag-handle" title="Drag">⠿</span><span class="slot-badge">${slot.label.replace("Queue ", "")}</span><div><strong>${esc(slot.label)}</strong><small>${ps.length ? waited(ps.slice().sort((a, b) => Date.parse(a.joinedAt || a.createdAt) - Date.parse(b.joinedAt || b.createdAt))[0]) : "Empty"}</small></div></div>
-        <span class="stack-count">${ps.length}/4 <button class="slot-x" data-action="remove-slot" data-level="${level}" data-slot="${slot.id}" title="Remove slot">×</button></span>
+        <span class="stack-count">${ps.length}/4 ${slot.protected ? '<span class="pill queue-protected">PROTECTED</span>' : ''} <button class="slot-x" data-action="remove-slot" data-level="${level}" data-slot="${slot.id}" title="Remove slot">×</button></span>
       </div>
       <div class="stack-players" data-drop="${level}" data-slot="${slot.id}">
         ${
@@ -747,6 +798,7 @@
         );
       if (!toSlot.playerIds.includes(dragPlayer))
         toSlot.playerIds.push(dragPlayer);
+      refreshQueueProtection(toSlot);
       save();
       render();
     });
@@ -906,7 +958,7 @@
       showRegistrationSuccess(registered);
       return;
     }
-    data.players.push(player); autoAssign(); save(); showRegistrationSuccess(player);
+    data.players.push(player); insertNewcomer(player); autoAssign(); save(); showRegistrationSuccess(player);
   }
   function showRegistrationSuccess(p) {
     const result = $("#registration-result"); if (!result) return;
@@ -1028,6 +1080,7 @@
         return;
       }
       slot.playerIds.push(found.id);
+      refreshQueueProtection(slot);
       save();
       render();
       return;
@@ -1040,6 +1093,7 @@
         return;
       }
       if (!slot.playerIds.includes(id)) slot.playerIds.push(id);
+      refreshQueueProtection(slot);
       save();
       render();
       return;
@@ -1226,15 +1280,13 @@
     if (a === "finish") {
       let m = data.matches.find((x) => x.id === id);
       if (!m) return;
-      m.playerIds.forEach((pid) => {
-        let x = playerById(pid);
-        if (x) {
-          x.status = "waiting";
-          x.gamesPlayed = Number(x.gamesPlayed || 0) + 1;
-          x.joinedAt = new Date(serverNow()).toISOString();
-          x.createdAt = x.joinedAt;
-          delete x.matchId;
-        }
+      const returningPlayers = m.playerIds.map(playerById).filter(Boolean);
+      returningPlayers.forEach((x) => {
+        x.status = "waiting";
+        x.gamesPlayed = Number(x.gamesPlayed || 0) + 1;
+        x.joinedAt = new Date(serverNow()).toISOString();
+        x.createdAt = x.joinedAt;
+        delete x.matchId;
       });
       data.history.unshift({
         ...m,
@@ -1247,6 +1299,7 @@
           slot.playerIds = slot.playerIds.filter(
             (pid) => !m.playerIds.includes(pid),
           );
+      insertReturningPlayers(returningPlayers);
       save();
       render();
       return;
@@ -1254,15 +1307,14 @@
     if (a === "recall-match") {
       let m = data.matches.find((x) => x.id === id);
       if (!m) return;
-      m.playerIds.forEach((pid) => {
-        let x = playerById(pid);
-        if (x) {
-          x.status = "waiting";
-          x.joinedAt = new Date(serverNow()).toISOString();
-          delete x.matchId;
-        }
+      const recalledPlayers = m.playerIds.map(playerById).filter(Boolean);
+      recalledPlayers.forEach((x) => {
+        x.status = "waiting";
+        x.joinedAt = new Date(serverNow()).toISOString();
+        delete x.matchId;
       });
       delete data.active[m.court];
+      insertReturningPlayers(recalledPlayers);
       data.paused = true;
       toast("Players recalled. Automation is paused; resume it when ready.");
       save();
@@ -1331,6 +1383,8 @@
     if (a === "requeue" && p) {
       p.status = "waiting";
       p.createdAt = p.joinedAt = new Date(serverNow()).toISOString();
+      if (Number(p.gamesPlayed || 0) === 0) insertNewcomer(p);
+      else insertReturningPlayers([p]);
       autoAssign();
       save();
       render();
@@ -1439,11 +1493,28 @@
     if (route() === "queue" || route() === "admin") render();
   }
   if (supabaseClient) setInterval(async () => {
+    const previousActive = Object.values(data.active || {}).filter(Boolean);
+    const previousPlayers = new Map((data.players || []).map(p => [p.id, Number(p.gamesPlayed || 0)]));
     const { data: nextState, error } = await supabaseClient.rpc("pq_process_queue");
     if (error) { console.error("PickleQue queue processor:", error); return; }
     if (nextState) {
       if (nextState.serverNow) serverTimeOffsetMs = Date.parse(nextState.serverNow) - Date.now();
-      await refreshCloudState(true);
+      await refreshCloudState(false);
+      // The database timer processor only marks players waiting. The admin
+      // client then places newly returned players into the waiting groups.
+      if (isAdminFile) {
+        const returnedIds = new Set();
+        const stillActive = new Set(Object.values(data.active || {}).filter(Boolean).map(m => m.id));
+        previousActive.filter(m => !stillActive.has(m.id)).forEach(m => m.playerIds.forEach(pid => {
+          const p = playerById(pid);
+          if (p && p.status === "waiting" && Number(p.gamesPlayed || 0) > (previousPlayers.get(pid) || 0)) returnedIds.add(pid);
+        }));
+        if (returnedIds.size) {
+          insertReturningPlayers([...returnedIds].map(playerById).filter(Boolean));
+          save();
+        }
+      }
+      if (route() !== "register" && route() !== "status") render();
     }
   }, 5000);
 
