@@ -598,7 +598,7 @@
     let players = data.players
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return `<aside class="sidebar">
+    return `<aside class="sidebar ad-top">
       <a class="brand" href="#/admin" data-go="/admin">${logoMark(38)}<span>PickleQue<small>ADMIN CONSOLE</small></span></a>
       <div class="side-label">DASHBOARD</div>
       <nav class="side-nav">
@@ -613,18 +613,19 @@
         <button class="side-logout" data-action="logout" title="Sign out">⏻</button>
       </div>
     </aside>
-    <div class="main-shell">
+    <div class="main-shell ad-shell">
       <header class="appbar"><div class="appbar-title">☰ <span>Admin dashboard</span></div><div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div></header>
-      <main class="wrap pq-page">
+      <main class="wrap pq-page ad-main">
         <div class="hero"><div><div class="eyebrow">Control room</div><h1>Admin dashboard</h1><p>Manage your players, matches, and court operations.</p></div><button class="btn secondary" data-action="logout">Sign out ↗</button></div>
+        <div class="ad-row">
+        <section class="card pq-card" ><div class="section-head"><div><h2>Active courts</h2><p>Only Court 1, Court 2, and Court 3 are available.</p></div></div><div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c], true) : `<div class="match pq-card"><div class="between"><b>${c}</b><span class="pill">Available</span></div><p class="muted" style="font-size:12px">Ready for assignment</p></div>`)).join("")}</div></section>
         <div class="grid stats">
           <div class="card stat pq-card"><div class="stat-label">Registered players</div><div class="stat-value">${data.players.length}</div><div class="stat-note">All session registrations</div></div>
           <div class="card stat pq-card"><div class="stat-label">Waiting</div><div class="stat-value">${data.players.filter((p) => p.status === "waiting").length}</div><div class="stat-note">In both queues</div></div>
           <div class="card stat pq-card"><div class="stat-label">On court</div><div class="stat-value">${activeMatches().length * 4}</div><div class="stat-note">Players in active matches</div></div>
           <div class="card stat pq-card"><div class="stat-label">Completed matches</div><div class="stat-value">${data.history.length}</div><div class="stat-note">Session history</div></div>
         </div>
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
+        </div>
         <div class="grid two">
           <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="queue-list">${
             waiting("Novice").length
@@ -641,7 +642,10 @@
               : '<div class="empty">No Beginner players waiting.</div>'
           }</div></section>
         </div>
-        <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Active courts</h2><p>Only Court 1, Court 2, and Court 3 are available.</p></div></div><div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c], true) : `<div class="match pq-card"><div class="between"><b>${c}</b><span class="pill">Available</span></div><p class="muted" style="font-size:12px">Ready for assignment</p></div>`)).join("")}</div></section>
+        <div class="ad-tools">
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
+        </div>
         <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Registered players</h2><p>Manage profiles and queue status</p></div><div class="row"><input id="admin-player-search" type="search" placeholder="Search player name..." style="max-width:190px"><select id="admin-player-level" style="max-width:130px"><option value="all">All categories</option><option value="Novice">Novice</option><option value="Beginner">Beginner</option></select><button class="btn small secondary" data-action="export">↓ Export CSV</button><button class="btn small ghost" data-action="reset">Reset session</button></div></div><div class="table-wrap"><table><thead><tr><th>Player</th><th>Level</th><th>Code</th><th>Registered</th><th>Status</th><th>Queue controls</th></tr></thead><tbody>${players.length ? players.map((p) => `<tr data-player-name="${esc(p.name.toLowerCase())}" data-player-level="${esc(p.level)}"><td><div class="player-cell">${avatar(p)}<b>${esc(p.name)}</b></div></td><td>${esc(p.level)}</td><td>${esc(p.code)}</td><td>${new Date(p.createdAt).toLocaleString()}</td><td>${esc(statusLabel(p))}<br><small>${waited(p)}</small></td><td><div class="row"><button class="btn small secondary" data-action="edit-photo" data-id="${p.id}">Photo</button>${p.photo ? `<button class="btn small ghost" data-action="remove-photo" data-id="${p.id}">Clear photo</button>` : ""}${p.status === "waiting" ? `<button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button>` : ["skipped", "done"].includes(p.status) ? `<button class="btn small secondary" data-action="requeue" data-id="${p.id}">Requeue</button>` : ""}<button class="btn small danger" data-action="remove-player" data-id="${p.id}">×</button></div></td></tr>`).join("") : '<tr><td colspan="6" class="muted">No registrations yet.</td></tr>'}</tbody></table></div></section>
         <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Match history</h2><p>${data.history.length} completed matches</p></div><button class="btn small secondary" data-action="history-csv">↓ Export history</button></div>${data.history.length ? data.history.map((m) => `<div class="player-row pq-row"><span class="court">${esc(m.court)}</span>${(m.playerIds || []).map(playerById).filter(Boolean).map((x) => avatar(x)).join("")}<div class="player-meta"><strong>${esc(m.level)} · ${m.names.map(esc).join(", ")}</strong><small>${new Date(m.startedAt).toLocaleString()} · Completed ${new Date(m.endedAt).toLocaleTimeString()}</small></div></div>`).join("") : '<div class="empty">Completed matches will appear here.</div>'}</section>
       </main>
