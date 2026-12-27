@@ -223,7 +223,7 @@
   /* ---------- Public navigation ---------- */
   function nav(active) {
     return `<aside class="sidebar">
-      <a class="brand" href="#/live" data-go="/live">${logoMark(38)}<span>PickleQue<small>SPORTS OPERATIONS</small></span></a>
+      <a class="brand" href="#/live" data-go="/live"><img class="lv-logo" src="logo.png" alt="PickleQue"></a>
       <div class="side-label">OPERATIONS</div>
       <nav class="side-nav">
         <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}"><span>☷</span>Live Queue</a>
@@ -605,7 +605,7 @@
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return `<aside class="sidebar">
-      <a class="brand" href="#/admin" data-go="/admin">${logoMark(38)}<span>PickleQue<small>ADMIN CONSOLE</small></span></a>
+      <a class="brand" href="#/admin" data-go="/admin"><img class="lv-logo" src="logo.png" alt="PickleQue"></a>
       <div class="side-label">DASHBOARD</div>
       <nav class="side-nav">
         <a href="#/admin" data-go="/admin" class="active"><span>▦</span>Admin dashboard</a>

@@ -2100,21 +2100,21 @@ tr:hover td {
   #admin-player-search, #admin-player-level { max-width: none !important; width: 100%; }
 }
 
-/* ---------- Live Queue layout (scoped to .lv-*) ---------- */
-body:has(.lv-shell) { background: #020814 url("court-bg.jpg") center / cover fixed no-repeat; }
-.sidebar.lv-top { position: static; inset: auto; width: auto; height: auto; min-height: 0; margin: 12px 22px 0; padding: 8px 18px; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; border: 1px solid rgba(130,170,220,.22); border-radius: 18px; background: rgba(8,20,36,.85); }
-.lv-top .brand { display: flex; margin: 0; padding: 0; border: 0; }
+/* ---------- Shared layout and Live Queue ---------- */
+body { background: #020814 url("court-bg.jpg") center / cover fixed no-repeat; }
+#app .sidebar { position: static; inset: auto; width: auto; height: auto; min-height: 0; margin: 12px 22px 0; padding: 8px 18px; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; border: 1px solid rgba(130,170,220,.22); border-radius: 18px; background: rgba(8,20,36,.85); }
+#app .sidebar .brand { display: flex; margin: 0; padding: 0; border: 0; }
 .lv-logo { height: 56px; width: auto; }
-.lv-top .side-label { display: none; }
-.lv-top .side-nav { display: flex; flex: 1; flex-direction: row; flex-wrap: wrap; justify-content: center; width: auto; gap: 8px; }
-.lv-top .sidebar-bottom { display: flex; position: static; margin: 0; padding: 0; border: 0; width: auto; }
-.main-shell.lv-shell { margin-left: 0; background: none; }
-.lv-shell .appbar { display: none; }
+#app .sidebar .side-label { display: none; }
+#app .sidebar .side-nav { display: flex; flex: 1; flex-direction: row; flex-wrap: wrap; justify-content: center; width: auto; gap: 8px; }
+#app .sidebar .sidebar-bottom { display: flex; position: static; margin: 0; padding: 0; border: 0; width: auto; }
+#app .main-shell { margin-left: 0; background: none; }
+#app .appbar { display: none; }
 .lv-shell .lv-main { max-width: 1440px; width: 100%; margin: 0 auto; padding: 14px 22px; box-sizing: border-box; }
 .lv-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 12px; }
 .lv-head h1 { margin: 0; font-size: 22px; }
 .lv-head .row { justify-self: end; align-items: center; }
-.lv-shell .card { background: rgba(10,24,44,.84); border-color: rgba(130,170,220,.22); }
+#app .main-shell .card { background: rgba(10,24,44,.84); border-color: rgba(130,170,220,.22); }
 .lv-row { display: grid; grid-template-columns: minmax(0,1fr) 310px; gap: 14px; }
 .lv-courts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; padding: 10px; }
 .lv-queue { margin-top: 14px; }
@@ -2129,11 +2129,13 @@ body:has(.lv-shell) { background: #020814 url("court-bg.jpg") center / cover fix
 .lv-status { text-align: right; margin-top: 14px; }
 @media (max-width: 1000px) { .lv-row, .lv-courts { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
-  .sidebar.lv-top { margin: 8px; }
-  .lv-top .brand { display: flex; }
-  .lv-top .side-nav { flex-basis: 100%; }
-  .main-shell.lv-shell { padding-bottom: 0; }
+  #app .sidebar { margin: 8px; }
+  #app .sidebar .brand { display: flex; }
+  #app .sidebar .side-nav { flex-basis: 100%; }
+  #app .main-shell { padding-bottom: 0; }
   .lv-head { grid-template-columns: 1fr; }
   .lv-head .row { justify-self: start; }
 }
 .lv-status { font-size: 12px; color: var(--muted); } .lv-status a { color: #9be15d; }
+#app .main-shell .wrap { max-width: 1440px; margin: 0 auto; }
+#app .main-shell :is(.stacking-board, .court-assign) { background-color: rgba(10,24,44,.84); }
