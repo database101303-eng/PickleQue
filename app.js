@@ -277,6 +277,20 @@
     });
   }
   setInterval(tickWaits, 1000);
+  function formatWaitClock(since) {
+    const total = Math.max(0, Math.floor((serverNow() - Date.parse(since || new Date().toISOString())) / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const sec = total % 60;
+    return h ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  }
+  function tickQueueCards() {
+    $$('[data-wait-timer]').forEach(el => {
+      const value = formatWaitClock(el.dataset.waitTimer);
+      if (el.textContent !== value) el.textContent = value;
+    });
+  }
+  setInterval(tickQueueCards, 1000);
   function playerById(id) {
     return data.players.find((p) => p.id === id);
   }
@@ -523,6 +537,12 @@
     </section>`;
   }
 
+  function liveQueuePlayerCard(p, i, admin = false) {
+    const since = p.joinedAt || p.createdAt;
+    const controls = admin ? `<div class="live-queue-actions"><button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button></div>` : `<span class="live-queue-next">${i < 4 ? "NEXT UP" : "WAITING"}</span>`;
+    return `<article class="live-player-card" style="animation-delay:${i * 35}ms">${avatar(p, "avatar live-player-avatar")}<div class="live-player-info"><strong class="live-player-name">${esc(p.name)}</strong><div class="live-player-wait"><span aria-hidden="true">◷</span><b data-wait-timer="${esc(since)}">${formatWaitClock(since)}</b></div><div class="live-player-games"><span aria-hidden="true">★</span> ${Number(p.gamesPlayed || 0)} ${Number(p.gamesPlayed || 0) === 1 ? "play" : "plays"}</div></div>${controls}</article>`;
+  }
+
   /* ---------- Queue page (full queuing view + Paddle Stacking) ---------- */
   function renderQueue() {
     const active = activeMatches();
@@ -532,6 +552,10 @@
       <div class="hero">
         <div><div class="eyebrow">Club floor · Manual & automatic queue</div><h1>Queue & Court Assignment</h1><p>All queuing players, Paddle Stacking slots, and live court assignments.</p></div>
         <div class="pill"><i class="dot"></i> Live board</div>
+      </div>
+
+      <div class="grid two admin-live-queues">
+        ${["Novice", "Beginner"].map(level => { const list = waiting(level); return `<section class="card pq-card live-queue-section"><div class="section-head"><div><h2>${level} Live Queue</h2><p>${list.length} players waiting · Live status</p></div><button class="btn small secondary" data-action="make-manual" data-level="${level}">Create match</button></div>${list.length ? `<div class="live-player-grid admin-live-player-grid">${list.map((p,i) => liveQueuePlayerCard(p,i,true)).join("")}</div>` : '<div class="empty">No players waiting.</div>'}</section>`; }).join("")}
       </div>
 
       <section class="card pq-card court-assignment-wrap">
@@ -557,7 +581,7 @@
     }).join("");
     const queueList = level => {
       const list = waiting(level);
-      return `<section class="card pq-card"><div class="section-head"><div><h2>${level} queue</h2><p>${list.length} waiting · Separate FIFO queue</p></div><span class="pill">${list.length}</span></div>${list.length ? list.map((p,i) => `<div class="queue-bigrow"><span class="queue-no">#${i+1}</span>${avatar(p)}<div style="flex:1;min-width:0"><div class="queue-player-title"><strong>${esc(p.name)}</strong><span class="queue-wait" data-since="${esc(p.joinedAt || p.createdAt)}">Waiting…</span></div><small>${esc(p.level)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small></div>${i<4?'<span class="pill">NEXT</span>':''}</div>`).join("") : '<div class="empty">No players waiting.</div>'}</section>`;
+      return `<section class="card pq-card live-queue-section"><div class="section-head"><div><h2>${level} Player Queue</h2><p>${list.length} waiting · Live waiting list</p></div><span class="pill"><i class="dot"></i> ${list.length} waiting</span></div>${list.length ? `<div class="live-player-grid">${list.map((p,i) => liveQueuePlayerCard(p,i)).join("")}</div>` : '<div class="empty">No players waiting.</div>'}</section>`;
     };
     return shell("live", `<div class="display-head"><div><div class="eyebrow">PICKLEQUE · VENUE LIVE BOARD</div><h1>Live Court & Queue Status</h1><p class="muted">Follow the matches and see your place in line.</p></div><div class="row"><span class="pill"><i class="dot"></i> LIVE</span><a class="btn" href="#/register" data-go="/register">＋ Register</a></div></div><div class="between" style="margin-bottom:12px"><div><h2 style="font:800 17px Manrope;margin:0">Courts in play</h2><p class="muted" style="font-size:11px">Three courts · 20-minute sessions</p></div><small class="muted">Last updated ${lastUpdated}</small></div><div class="grid court-grid">${courtCards}</div><div class="section-head" style="margin-top:26px"><div><h2>Waiting players</h2><p>Next players are highlighted in each category.</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div><div class="grid display-queues">${queueList("Novice")}${queueList("Beginner")}</div><div class="footer" style="padding-top:24px">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "");
   }
@@ -641,14 +665,14 @@
         <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
         <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
         <div class="grid two">
-          <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="queue-list">${
+          <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="live-player-grid admin-live-player-grid">${
             waiting("Novice").length
               ? waiting("Novice")
                   .map((p, i) => adminPlayerRow(p, i))
                   .join("")
               : '<div class="empty">No Novice players waiting.</div>'
           }</div></section>
-          <section class="card pq-card"><div class="section-head"><div><h2>Beginner queue</h2><p>FIFO · ${waiting("Beginner").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Beginner">Create match</button></div><div class="queue-list">${
+          <section class="card pq-card"><div class="section-head"><div><h2>Beginner queue</h2><p>FIFO · ${waiting("Beginner").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Beginner">Create match</button></div><div class="live-player-grid admin-live-player-grid">${
             waiting("Beginner").length
               ? waiting("Beginner")
                   .map((p, i) => adminPlayerRow(p, i))
@@ -665,7 +689,7 @@
   }
 
   function adminPlayerRow(p, i) {
-    return `<div class="player-row pq-row" style="animation-delay:${i * 45}ms">${avatar(p)}<div class="player-meta"><strong>${esc(p.name)}</strong><small>${esc(p.code)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small><small>${waited(p)}</small></div><div class="row"><button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button></div></div>`;
+    return liveQueuePlayerCard(p, i, true);
   }
 
   function render() {
