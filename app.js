@@ -270,6 +270,11 @@
   const waited = (p) =>
     p.status === "waiting" ? `<span data-since="${esc(p.joinedAt || p.createdAt)}"></span>` : "";
   function tickWaits() {
+    $$("[data-clock]").forEach((el) => {
+      const sec = Math.max(0, Math.floor((serverNow() - Date.parse(el.dataset.clock)) / 1000));
+      const text = "Waiting " + [sec / 3600, (sec % 3600) / 60, sec % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":");
+      if (el.textContent !== text) el.textContent = text;
+    });
     $$("[data-since]").forEach((el) => {
       const min = Math.max(0, Math.floor((serverNow() - Date.parse(el.dataset.since)) / 60000));
       const text = "Waiting " + (min < 1 ? "under 1 min" : min < 60 ? min + " min" : Math.floor(min / 60) + " h " + (min % 60) + " min");
@@ -289,6 +294,17 @@
         skipped: "Skipped",
       }[p.status] || p.status
     );
+  }
+  function queueInfo(p) {
+    if (p.status !== "waiting") return "";
+    for (const level of ["Novice", "Beginner"]) {
+      const slot = data.stack[level].find((s) => s.playerIds.includes(p.id));
+      if (!slot) continue;
+      const names = slot.playerIds.map(playerById).filter(Boolean)
+        .map((x) => `<div class="match-player">${avatar(x)}<strong>${esc(x.name)}${x.id === p.id ? " (you)" : ""}</strong></div>`).join("");
+      return `<div class="ticket"><b>You are in ${level} ${esc(slot.label)} · ${slot.playerIds.length}/4</b><div class="match-players" style="margin-top:12px">${names}</div></div>`;
+    }
+    return '<div class="notice">You are not in a queue group yet.</div>';
   }
   function queuePosition(p) {
     return p.status === "waiting"
@@ -413,8 +429,8 @@
     const avail = unstackedWaiting(level);
     return `<div class="stack-slot" data-level="${level}" data-slot="${slot.id}">
       <div class="stack-slot-head">
-        <div class="stack-slot-title"><span class="drag-handle" title="Drag">⠿</span><span class="slot-badge">${slot.label.replace("Queue ", "")}</span><div><strong>${esc(slot.label)}</strong><small>${ps.length ? waited(ps.slice().sort((a, b) => Date.parse(a.joinedAt || a.createdAt) - Date.parse(b.joinedAt || b.createdAt))[0]) : "Empty"}</small></div></div>
-        <span class="stack-count">${ps.length}/4 ${slot.protected ? '<span class="pill queue-protected">PROTECTED</span>' : ''} ${slot.protected ? "" : `<button class="slot-x" data-action="remove-slot" data-level="${level}" data-slot="${slot.id}" title="Remove slot">×</button>`}</span>
+        <div class="stack-slot-title"><span class="drag-handle" title="Drag">⠿</span><span class="slot-badge">${slot.label.replace("Queue ", "")}</span><div><strong>${esc(slot.label)}</strong><small class="${slot.protected ? "slot-lock" : ""}">${slot.protected ? "🔒 Protected" : ps.length ? waited(ps.slice().sort((a, b) => Date.parse(a.joinedAt || a.createdAt) - Date.parse(b.joinedAt || b.createdAt))[0]) : "Empty"}</small></div></div>
+        <span class="stack-count">${ps.length}/4 ${slot.protected ? "" : `<button class="slot-x" data-action="remove-slot" data-level="${level}" data-slot="${slot.id}" title="Remove slot">×</button>`}</span>
       </div>
       <div class="stack-players" data-drop="${level}" data-slot="${slot.id}">
         ${
@@ -424,8 +440,8 @@
                   (
                     p,
                   ) => `<div class="stack-player" draggable="true" data-player="${p.id}" data-from-level="${level}" data-from-slot="${slot.id}">
-          ${avatar(p)}<strong>${esc(p.name)}</strong>
-          <span class="lv-tag">${p.level[0]}</span>
+          <span class="drag-handle">⠿</span><span class="q-level">● ${p.level[0]}</span><strong>${esc(p.name)}</strong>
+          <span class="q-wait" data-clock="${esc(p.joinedAt || p.createdAt)}"></span><span class="q-games" title="Games played">🎮 ${Number(p.gamesPlayed || 0)}</span>
           ${moveMenu(level, slot, p)}
           <button class="p-remove" data-action="unstack" data-level="${level}" data-slot="${slot.id}" data-id="${p.id}" title="Remove from slot">×</button>
         </div>`,
@@ -505,7 +521,6 @@
 
   /* ---------- Queue page (full queuing view + Paddle Stacking) ---------- */
   function renderQueue() {
-    const active = activeMatches();
     return shell(
       "queue",
       `
@@ -525,9 +540,6 @@
 
       <div class="section-head" style="margin-top:26px"><div><h2>All queuing players</h2><p>Full FIFO list for both skill levels</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div>
       <div class="grid display-queues">${queueCard("Novice")}${queueCard("Beginner")}</div>
-
-      <div class="section-head" style="margin-top:26px"><div><h2>On court now</h2><p>Live doubles matches</p></div><span class="pill">${active.length} active</span></div>
-      <div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c]) : `<div class="card court-card pq-card"><div class="between"><h3>${c}</h3><span class="pill">Available</span></div><div class="court-empty">Ready for next match</div></div>`)).join("")}</div>
     `,
     );
   }
@@ -1024,7 +1036,7 @@
       return `<section class="card pq-card" style="margin-top:12px;padding:16px"><div class="between"><strong>${lv} live queue</strong><span class="pill">${list.length} waiting</span></div>${list.length ? list.slice(0,8).map((x,i)=>`<div class="queue-bigrow"><span class="queue-no">#${i+1}</span>${avatar(x)}<div style="flex:1"><strong>${esc(x.name)}</strong><small>${esc(statusLabel(x))}</small></div>${x.id===p.id?'<span class="pill">YOU</span>':''}</div>`).join("") : '<div class="empty">No players waiting.</div>'}</section>`;
     }).join("");
     const m = activeMatches().find(x => x.id === p.matchId);
-    result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">Player check-in complete</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">You are now checked in. Your live queue and player status are shown below.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${position}</strong></div><div><small>PLAYER STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><div class="card pq-card" style="text-align:left;padding:16px;margin-top:12px"><div class="between"><strong>My player status</strong><span class="pill">${esc(statusLabel(p))}</span></div><h2 style="font:800 24px Manrope;margin:12px 0 4px">${p.status === "waiting" ? (queuePosition(p) ? "#"+queuePosition(p) : "Waiting") : p.status === "playing" ? "On court" : esc(statusLabel(p))}</h2><p class="muted" style="font-size:12px;margin:0">${m ? `${esc(m.court)} · ${esc(m.level)} match` : "Your queue position will update as players are assigned."}</p><a class="btn" href="#/status?code=${encodeURIComponent(code)}" data-go="/status?code=${encodeURIComponent(code)}" style="width:100%;margin-top:14px">Open full player status →</a></div><div style="text-align:left;margin-top:20px"><div class="section-head"><div><h2>Live queue</h2><p>Current waiting players by category</p></div><span class="pill"><i class="dot"></i> Live</span></div>${queueSection}</div></div>`;
+    result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">Player check-in complete</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">You are now checked in. Your live queue and player status are shown below.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${position}</strong></div><div><small>PLAYER STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><div class="card pq-card" style="text-align:left;padding:16px;margin-top:12px"><div class="between"><strong>My player status</strong><span class="pill">${esc(statusLabel(p))}</span></div><h2 style="font:800 24px Manrope;margin:12px 0 4px">${p.status === "waiting" ? (queuePosition(p) ? "#"+queuePosition(p) : "Waiting") : p.status === "playing" ? "On court" : esc(statusLabel(p))}</h2><p class="muted" style="font-size:12px;margin:0">${m ? `${esc(m.court)} · ${esc(m.level)} match` : "Your queue position will update as players are assigned."}</p>${queueInfo(p)}<a class="btn" href="#/status?code=${encodeURIComponent(code)}" data-go="/status?code=${encodeURIComponent(code)}" style="width:100%;margin-top:14px">Open full player status →</a></div><div style="text-align:left;margin-top:20px"><div class="section-head"><div><h2>Live queue</h2><p>Current waiting players by category</p></div><span class="pill"><i class="dot"></i> Live</span></div>${queueSection}</div></div>`;
     try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
     const rf = $("#register-form"); if (rf) { rf.reset(); rf.classList.add("hidden"); }
     selectedPhoto = ""; selectedPhotoFile = null;
@@ -1056,7 +1068,7 @@
             )
             .join("")}</div></div>`
         : ""
-    }<p class="hint">Your status refreshes automatically when the shared queue changes.</p>`;
+    }${queueInfo(p)}<p class="hint">Your status refreshes automatically when the shared queue changes.</p>`;
     if (out._html !== html) out.innerHTML = out._html = html;
     tickWaits();
   }

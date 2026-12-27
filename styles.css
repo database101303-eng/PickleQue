@@ -2139,3 +2139,19 @@ body { background: #020814 url("court-bg.jpg") center / cover fixed no-repeat; }
 .lv-status { font-size: 12px; color: var(--muted); } .lv-status a { color: #9be15d; }
 #app .main-shell .wrap { max-width: 1440px; margin: 0 auto; }
 #app .main-shell :is(.stacking-board, .court-assign) { background-color: rgba(10,24,44,.84); }
+
+/* ---------- Queue slot cards ---------- */
+#app .stack-slot { background: #fff; border-color: #e3e7ee; color: #172033; }
+#app .stack-slot-title strong { font-size: 14px; }
+#app .stack-slot-title small, #app .stack-count, #app .stack-drop-hint { color: #5d6778; }
+#app .stack-slot-title small.slot-lock, #app .stack-count { color: #15803d; font-weight: 700; }
+#app .slot-badge { width: 28px; height: 28px; background: #16934a; }
+#app .stack-player { background: #f8fafc; border-color: #e3e7ee; }
+#app .stack-player strong { color: #172033; font-size: 13px; font-weight: 600; }
+.q-level { padding: 2px 8px; border: 1px solid #fdba74; border-radius: 6px; background: #fff7ed; color: #c2410c; font: 800 10px sans-serif; }
+.q-wait { color: #b45309; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.q-games { color: #5b4bb5; font-size: 11px; font-weight: 700; }
+#app .stack-slot :is(.slot-x, .p-remove) { background: #fff; border: 1px solid #d5dbe5; color: #5d6778; }
+#app .stack-slot :is(.stack-empty, .slot-search) { background: #fff; border-color: #d5dbe5; color: #172033; }
+#app .stack-slot .btn.secondary { background: #eef1f6; border-color: #d5dbe5; color: #172033; }
+@media (max-width: 620px) { #app .stack-player { flex-wrap: wrap; } }
