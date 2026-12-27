@@ -652,7 +652,7 @@
     return `<div class="login-screen">
       <div class="login-aurora"></div>
       <div class="login-card pq-login">
-        <div class="login-logo">${logoMark(64)}</div>
+        <img class="login-brand" src="logo.png" alt="PickleQue">
         <div class="eyebrow">Restricted access</div>
         <h1>Admin sign in</h1>
         <p>Manage registrations, queues, matches, and courts.</p>

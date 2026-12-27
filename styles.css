@@ -2156,3 +2156,5 @@ body { background: #020814 url("court-bg.jpg") center / cover fixed no-repeat; }
 #q1-alert { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(2,8,20,.85); }
 #q1-alert > div { max-width: 360px; width: 100%; padding: 28px; text-align: center; border: 2px solid #c6ff5a; border-radius: 18px; background: #0a182c; color: #fff; }
 #q1-alert .btn { width: 100%; min-height: 48px; }
+
+.login-brand { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 14px; }
