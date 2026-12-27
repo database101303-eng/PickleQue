@@ -2244,3 +2244,20 @@ body { background-color:#030914 !important; }
  .pq-queue-horizontal .live-player-avatar { width:29px;height:29px;flex-basis:29px; }
  .pq-match-panel { grid-template-columns:1fr 1fr; }
 }
+
+
+/* Layout-only refinement: preserve all existing navigation and action buttons. */
+.pq-topbar { position:sticky; top:10px; }
+.pq-top-links { flex:1 1 auto; }
+.pq-live-page { max-width:1500px; }
+.pq-dashboard-grid { grid-template-columns:minmax(0,3.2fr) minmax(220px,1fr); }
+.pq-courts-grid .court-card { min-height:172px; }
+.pq-live-queue-bottom { overflow:hidden; }
+.pq-queue-horizontal .live-player-card { min-height:76px; }
+.admin-live-queues { align-items:start; }
+.admin-live-player-grid .live-player-card { min-height:112px; }
+.pq-main-shell .hero, .pq-main-shell .section-head, .pq-main-shell .ca-title { color:#f2f7ff; }
+@media (max-width:900px) {
+  .pq-topbar { position:relative; top:auto; }
+  .pq-dashboard-grid { grid-template-columns:1fr; }
+}
