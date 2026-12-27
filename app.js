@@ -527,6 +527,58 @@
     render();
   });
 
+  /* ---------- Queue 1 alert for the player's own device ---------- */
+  let audio, alertTimer;
+  // Phones only allow sound after the person has tapped the page once.
+  function unlockSound() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    audio ||= new Ctx();
+    if (audio.state !== "running") audio.resume().catch(() => {});
+  }
+  document.addEventListener("pointerdown", unlockSound);
+  document.addEventListener("keydown", unlockSound);
+  function buzz() {
+    navigator.vibrate?.([500, 200, 500, 200, 500]);
+    if (audio?.state !== "running") return;
+    [0, 0.3, 0.6].forEach((delay) => {
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = 880;
+      gain.gain.value = 0.4;
+      osc.connect(gain).connect(audio.destination);
+      osc.start(audio.currentTime + delay);
+      osc.stop(audio.currentTime + delay + 0.2);
+    });
+  }
+  function closeAlert() {
+    clearInterval(alertTimer);
+    navigator.vibrate?.(0);
+    $("#q1-alert")?.remove();
+  }
+  function watchQueueOne() {
+    const code = localStorage.getItem("pq_watch_code");
+    const p = code && data.players.find((x) => x.code.toUpperCase() === code);
+    if (!p) return;
+    const inFirst = p.status === "waiting" && ["Novice", "Beginner"].some((lv) => data.stack[lv][0]?.playerIds.includes(p.id));
+    if (!inFirst) {
+      localStorage.removeItem("pq_alerted");
+      closeAlert();
+      return;
+    }
+    if (localStorage.getItem("pq_alerted") === code) return;
+    localStorage.setItem("pq_alerted", code);
+    const box = document.createElement("div");
+    box.id = "q1-alert";
+    box.setAttribute("role", "alertdialog");
+    box.innerHTML = `<div><h2>You're in Queue 1!</h2><p>${esc(p.name)}, get your paddle ready. You're up next.</p><button class="btn">OK</button></div>`;
+    box.querySelector("button").onclick = closeAlert;
+    document.body.append(box);
+    buzz();
+    let times = 1;
+    alertTimer = setInterval(() => (++times > 5 ? clearInterval(alertTimer) : buzz()), 3000);
+  }
+  setInterval(watchQueueOne, 2000);
+
   /* ---------- Queue page (full queuing view + Paddle Stacking) ---------- */
   function renderQueue() {
     return shell(
@@ -1046,6 +1098,10 @@
       out.innerHTML =
         '<div class="notice">We could not find that registration code. Please check and try again.</div>';
       return;
+    }
+    if (!isAdminFile) {
+      localStorage.setItem("pq_watch_code", code);
+      setTimeout(watchQueueOne);
     }
     let pos = queuePosition(p),
       m = activeMatches().find((x) => x.id === p.matchId);
