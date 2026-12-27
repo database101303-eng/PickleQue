@@ -540,11 +540,17 @@
       const players = m ? m.playerIds.map(playerById).filter(Boolean) : [];
       return `<section class="card court-card pq-card"><div class="between"><h3>${court}</h3><span class="pill">${m ? "● PLAYING" : "AVAILABLE"}</span></div>${m ? `<div class="court" style="display:inline-block;margin:12px 0">${esc(m.level)} match</div><div class="match-players">${players.map(p => `<div class="match-player">${avatar(p)}<div><strong>${esc(p.name)}</strong><small style="display:block;color:var(--muted)">${esc(p.level)}</small></div></div>`).join("")}</div><div class="between" style="margin-top:16px"><div><small class="muted">TIME REMAINING</small><div class="display-clock" data-timer="${m.id}">${m.started ? fmtElapsed(m) : "Paused"}</div></div><div style="text-align:right"><small class="muted">EST. COMPLETION</small><strong>${m.endsAt ? new Date(m.endsAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "—"}</strong></div></div>` : `<div class="court-empty">Ready for the next match</div>`}</section>`;
     }).join("");
-    const queueList = level => {
-      const list = waiting(level);
-      return `<section class="card pq-card"><div class="section-head"><div><h2>${level} queue</h2><p>${list.length} waiting · Separate FIFO queue</p></div><span class="pill">${list.length}</span></div>${list.length ? list.map((p,i) => `<div class="queue-bigrow"><span class="queue-no">#${i+1}</span>${avatar(p)}<div style="flex:1;min-width:0"><strong>${esc(p.name)}</strong><small>${esc(p.level)} · Approx. ${Math.max(0,Math.ceil((i+1)/12)*20)} min wait</small><small>${waited(p)}</small></div>${i<4?'<span class="pill">NEXT</span>':''}</div>`).join("") : '<div class="empty">No players waiting.</div>'}</section>`;
-    };
-    return shell("live", `<div class="display-head"><div><div class="eyebrow">PICKLEQUE · VENUE LIVE BOARD</div><h1>Live Court & Queue Status</h1><p class="muted">Follow the matches and see your place in line.</p></div><div class="row"><span class="pill"><i class="dot"></i> LIVE</span><a class="btn" href="#/register" data-go="/register">＋ Register</a></div></div><div class="between" style="margin-bottom:12px"><div><h2 style="font:800 17px Manrope;margin:0">Courts in play</h2><p class="muted" style="font-size:11px">Three courts · 20-minute sessions</p></div><small class="muted">Last updated ${lastUpdated}</small></div><div class="grid court-grid">${courtCards}</div><div class="section-head" style="margin-top:26px"><div><h2>Waiting players</h2><p>Next players are highlighted in each category.</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div><div class="grid display-queues">${queueList("Novice")}${queueList("Beginner")}</div><div class="footer" style="padding-top:24px">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "");
+    const inMatch = active.flatMap(m => m.playerIds.map(playerById).filter(Boolean));
+    const queued = ["Novice", "Beginner"].flatMap(level => waiting(level).map((p, i) => ({ p, i })));
+    const tiles = queued.map(({ p, i }) => `<div class="lv-tile">${avatar(p)}<div><strong>${esc(p.name)}</strong><small>#${i+1} ${esc(p.level)} · ${Number(p.gamesPlayed || 0)} plays</small><small>${waited(p)}</small><small>Approx. ${Math.ceil((i+1)/12)*20} min wait</small></div>${i<4?'<span class="pill">NEXT</span>':''}</div>`).join("");
+    const side = inMatch.map(p => `<div class="lv-person">${avatar(p)}<div><strong>${esc(p.name)}</strong><small>${Number(p.gamesPlayed || 0)} plays</small></div></div>`).join("");
+    return shell("live", `<div class="lv-head"><div class="eyebrow">PickleQue · Real-time updates</div><h1>Live Courts <span class="pill"><i class="dot"></i> LIVE</span></h1><div class="row"><small class="muted">Last updated ${lastUpdated}</small><a class="btn" href="#/register" data-go="/register">＋ Register</a></div></div>
+      <div class="lv-row"><div class="card lv-courts">${courtCards}</div><section class="card lv-side"><h2>Players in match</h2>${side || '<p class="muted">No one is on court.</p>'}</section></div>
+      <section class="card lv-queue"><div class="between"><div><h2>Player queue</h2><p class="muted">${queued.length} waiting · Novice and Beginner</p></div><span class="pill"><i class="dot"></i> LIVE</span></div><div class="lv-tiles">${tiles || '<div class="empty">No players waiting.</div>'}</div></section>
+      <div class="lv-status">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "lv-main")
+      .replace('class="sidebar"', 'class="sidebar lv-top"')
+      .replace('class="main-shell"', 'class="main-shell lv-shell"')
+      .replace(/<a class="brand"[\s\S]*?<\/a>/, '<a class="brand" href="#/live" data-go="/live"><img class="lv-logo" src="logo.png" alt="PickleQue"></a>');
   }
 
   function deviceId() {
@@ -598,7 +604,7 @@
     let players = data.players
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return `<aside class="sidebar ad-top">
+    return `<aside class="sidebar">
       <a class="brand" href="#/admin" data-go="/admin">${logoMark(38)}<span>PickleQue<small>ADMIN CONSOLE</small></span></a>
       <div class="side-label">DASHBOARD</div>
       <nav class="side-nav">
@@ -613,19 +619,18 @@
         <button class="side-logout" data-action="logout" title="Sign out">⏻</button>
       </div>
     </aside>
-    <div class="main-shell ad-shell">
+    <div class="main-shell">
       <header class="appbar"><div class="appbar-title">☰ <span>Admin dashboard</span></div><div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div></header>
-      <main class="wrap pq-page ad-main">
+      <main class="wrap pq-page">
         <div class="hero"><div><div class="eyebrow">Control room</div><h1>Admin dashboard</h1><p>Manage your players, matches, and court operations.</p></div><button class="btn secondary" data-action="logout">Sign out ↗</button></div>
-        <div class="ad-row">
-        <section class="card pq-card" ><div class="section-head"><div><h2>Active courts</h2><p>Only Court 1, Court 2, and Court 3 are available.</p></div></div><div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c], true) : `<div class="match pq-card"><div class="between"><b>${c}</b><span class="pill">Available</span></div><p class="muted" style="font-size:12px">Ready for assignment</p></div>`)).join("")}</div></section>
         <div class="grid stats">
           <div class="card stat pq-card"><div class="stat-label">Registered players</div><div class="stat-value">${data.players.length}</div><div class="stat-note">All session registrations</div></div>
           <div class="card stat pq-card"><div class="stat-label">Waiting</div><div class="stat-value">${data.players.filter((p) => p.status === "waiting").length}</div><div class="stat-note">In both queues</div></div>
           <div class="card stat pq-card"><div class="stat-label">On court</div><div class="stat-value">${activeMatches().length * 4}</div><div class="stat-note">Players in active matches</div></div>
           <div class="card stat pq-card"><div class="stat-label">Completed matches</div><div class="stat-value">${data.history.length}</div><div class="stat-note">Session history</div></div>
         </div>
-        </div>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
         <div class="grid two">
           <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="queue-list">${
             waiting("Novice").length
@@ -642,10 +647,7 @@
               : '<div class="empty">No Beginner players waiting.</div>'
           }</div></section>
         </div>
-        <div class="ad-tools">
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
-        </div>
+        <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Active courts</h2><p>Only Court 1, Court 2, and Court 3 are available.</p></div></div><div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c], true) : `<div class="match pq-card"><div class="between"><b>${c}</b><span class="pill">Available</span></div><p class="muted" style="font-size:12px">Ready for assignment</p></div>`)).join("")}</div></section>
         <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Registered players</h2><p>Manage profiles and queue status</p></div><div class="row"><input id="admin-player-search" type="search" placeholder="Search player name..." style="max-width:190px"><select id="admin-player-level" style="max-width:130px"><option value="all">All categories</option><option value="Novice">Novice</option><option value="Beginner">Beginner</option></select><button class="btn small secondary" data-action="export">↓ Export CSV</button><button class="btn small ghost" data-action="reset">Reset session</button></div></div><div class="table-wrap"><table><thead><tr><th>Player</th><th>Level</th><th>Code</th><th>Registered</th><th>Status</th><th>Queue controls</th></tr></thead><tbody>${players.length ? players.map((p) => `<tr data-player-name="${esc(p.name.toLowerCase())}" data-player-level="${esc(p.level)}"><td><div class="player-cell">${avatar(p)}<b>${esc(p.name)}</b></div></td><td>${esc(p.level)}</td><td>${esc(p.code)}</td><td>${new Date(p.createdAt).toLocaleString()}</td><td>${esc(statusLabel(p))}<br><small>${waited(p)}</small></td><td><div class="row"><button class="btn small secondary" data-action="edit-photo" data-id="${p.id}">Photo</button>${p.photo ? `<button class="btn small ghost" data-action="remove-photo" data-id="${p.id}">Clear photo</button>` : ""}${p.status === "waiting" ? `<button class="btn small ghost" data-action="move-up" data-id="${p.id}" title="Move up">↑</button><button class="btn small ghost" data-action="move-down" data-id="${p.id}" title="Move down">↓</button><button class="btn small ghost" data-action="skip" data-id="${p.id}">Skip</button>` : ["skipped", "done"].includes(p.status) ? `<button class="btn small secondary" data-action="requeue" data-id="${p.id}">Requeue</button>` : ""}<button class="btn small danger" data-action="remove-player" data-id="${p.id}">×</button></div></td></tr>`).join("") : '<tr><td colspan="6" class="muted">No registrations yet.</td></tr>'}</tbody></table></div></section>
         <section class="card pq-card" style="margin-top:18px"><div class="section-head"><div><h2>Match history</h2><p>${data.history.length} completed matches</p></div><button class="btn small secondary" data-action="history-csv">↓ Export history</button></div>${data.history.length ? data.history.map((m) => `<div class="player-row pq-row"><span class="court">${esc(m.court)}</span>${(m.playerIds || []).map(playerById).filter(Boolean).map((x) => avatar(x)).join("")}<div class="player-meta"><strong>${esc(m.level)} · ${m.names.map(esc).join(", ")}</strong><small>${new Date(m.startedAt).toLocaleString()} · Completed ${new Date(m.endedAt).toLocaleTimeString()}</small></div></div>`).join("") : '<div class="empty">Completed matches will appear here.</div>'}</section>
       </main>
