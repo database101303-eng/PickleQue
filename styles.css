@@ -2158,3 +2158,51 @@ body { background: #020814 url("court-bg.jpg") center / cover fixed no-repeat; }
 #q1-alert .btn { width: 100%; min-height: 48px; }
 
 .login-brand { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 14px; }
+
+/* ---------- Phones, tablets and iPad ---------- */
+#app .sidebar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 40; }
+#app .side-nav a { touch-action: manipulation; }
+button, .btn, select, summary { touch-action: manipulation; }
+/* a fixed layer, because iPhone and iPad ignore fixed background images */
+body { background: #020814; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: url("court-bg.jpg") center / cover no-repeat; }
+@media (pointer: coarse), (max-width: 900px) {
+  #app :is(.btn, .send-court, .side-nav a, select, input:not([type="file"]):not([type="checkbox"])) { min-height: 44px; }
+  #app :is(.slot-x, .p-remove, .side-logout) { flex: none; width: 44px; height: 44px; font-size: 18px; }
+  #app .p-move { display: block; flex: none; width: 84px; min-height: 44px; font-size: 16px; border-radius: 8px; background: #26302a; color: #eaf0ea; border: 1px solid #38483a; }
+  #app .drag-handle { display: none; }
+  #app .stack-player { flex-wrap: wrap; cursor: default; }
+  #app :is(input, select, textarea) { font-size: 16px; }
+}
+@media (max-width: 700px) {
+  #app .sidebar { margin: 6px; padding: 6px 8px; gap: 6px; }
+  #app .lv-logo { height: 40px; }
+  #app .sidebar .brand { margin-right: auto; }
+  #app .side-avatar { display: none; }
+  #app .side-nav { order: 3; flex-wrap: nowrap; gap: 4px; }
+  #app .side-nav a { flex: 1; min-width: 0; }
+}
+/* phone held sideways: let the bar scroll away to save height */
+@media (max-height: 500px) { #app .sidebar { position: static; } }
+@media (max-width: 900px) {
+  #app .side-nav a { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; padding: 5px 8px; font-size: 11px; line-height: 1.2; text-align: center; }
+}
+@media (max-width: 900px) {
+  #app .sidebar .brand { margin-right: auto; }
+  #app .sidebar .side-nav { order: 3; flex: 1 0 100%; flex-wrap: nowrap; }
+  #app .side-nav a { flex: 1; min-width: 0; }
+}
+
+/* ---------- Player page opening animation (tap to skip) ---------- */
+#splash { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #020814 url("court-bg.jpg") center / cover no-repeat; animation: splash-out .4s ease 1.8s forwards; }
+#splash img { width: min(78vw, 460px); height: auto; animation: splash-logo 1s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes splash-logo {
+  0% { opacity: 0; transform: translateX(-45vw) rotate(-12deg) scale(.6); }
+  60% { opacity: 1; transform: translateX(14px) rotate(2deg) scale(1.06); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  #splash { animation-delay: .8s; }
+  #splash img { animation: none; }
+}
