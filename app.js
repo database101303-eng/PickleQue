@@ -229,11 +229,12 @@
         <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}"><span>☷</span>Live Queue</a>
         <a href="#/register" data-go="/register" class="${active === "register" ? "active" : ""}"><span>＋</span>Player check-in</a>
         <a href="#/status" data-go="/status" class="${active === "status" ? "active" : ""}"><span>▣</span>Player status</a>
-        ${isAdminFile ? `<a href="#/admin/queue" data-go="/admin/queue" class="${active === "queue" ? "active" : ""}"><span>▤</span>Queue operations</a><a href="#/admin" data-go="/admin"><span>▦</span>Admin dashboard</a>` : ""}
+        ${isAdminFile ? `<a href="#/admin/queue" data-go="/admin/queue" class="${active === "queue" ? "active" : ""}"><span>▤</span>Queue operations</a><a href="#/admin" data-go="/admin" class="${active === "admin" ? "active" : ""}"><span>▦</span>Admin dashboard</a>` : ""}
       </nav>
       <div class="sidebar-bottom">
         <div class="side-avatar">${isAdminFile ? "A" : "P"}</div>
         <div><b>${isAdminFile ? "Administrator" : "Player portal"}</b><small>PickleQue venue</small></div>
+        ${isAdminFile && sessionStorage.getItem(SESSION) === "yes" ? `<button class="side-logout" data-action="logout" title="Sign out">⏻</button>` : ""}
       </div>
     </aside>`;
   }
@@ -497,7 +498,7 @@
     const cols = ["Novice", "Beginner"];
     return `<section class="stacking-board pq-card">
       <div class="sb-head">
-        <div><h2>Paddle Stacking</h2><p>Automatic queues separate Novices and Beginners. Drag players between either side for a manual mixed group (maximum 4). Queue waiting times are preserved.</p></div>
+        <div><h2>Paddle Stacking</h2></div>
         <div class="row">
           <button class="btn small secondary" data-action="add-slot" data-level="Novice">+ Add Queue Slot</button>
           <button class="btn small" data-action="to-queue">Live Display View ↗</button>
@@ -519,27 +520,32 @@
     </section>`;
   }
 
+  let showList = false;
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#pl-toggle")) return;
+    showList = !showList;
+    render();
+  });
+
   /* ---------- Queue page (full queuing view + Paddle Stacking) ---------- */
   function renderQueue() {
     return shell(
       "queue",
       `
       <div class="hero">
-        <div><div class="eyebrow">Club floor · Manual & automatic queue</div><h1>Queue & Court Assignment</h1><p>All queuing players, Paddle Stacking slots, and live court assignments.</p></div>
-        <div class="pill"><i class="dot"></i> Live board</div>
+        <div><h1>Queue & Court Assignment</h1></div>
+        <button class="btn" id="pl-toggle" aria-expanded="${showList}">${showList ? "Hide player list" : "Player list"} (${waiting("Novice").length + waiting("Beginner").length})</button>
       </div>
+      ${showList ? `<div class="grid display-queues" style="margin-bottom:18px">${queueCard("Novice")}${queueCard("Beginner")}</div>` : ""}
 
       <section class="card pq-card court-assignment-wrap">
-        <div class="ca-title"><span class="ca-user">👤</span><div><h2>Court Assignment</h2><p><b class="dot-n"></b> Novice &amp; Beginner. Assign players, start or pause, and end a match to record winners.</p></div></div>
+        <div class="ca-title"><span class="ca-user">👤</span><div><h2>Court Assignment</h2></div></div>
         <div class="court-assign-grid">
           ${COURTS.map((c, i) => courtAssignCard(c, i)).join("")}
         </div>
       </section>
 
       ${renderStackingBoard()}
-
-      <div class="section-head" style="margin-top:26px"><div><h2>All queuing players</h2><p>Full FIFO list for both skill levels</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div>
-      <div class="grid display-queues">${queueCard("Novice")}${queueCard("Beginner")}</div>
     `,
     );
   }
@@ -616,21 +622,7 @@
     let players = data.players
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return `<aside class="sidebar">
-      <a class="brand" href="#/admin" data-go="/admin"><img class="lv-logo" src="logo.png" alt="PickleQue"></a>
-      <div class="side-label">DASHBOARD</div>
-      <nav class="side-nav">
-        <a href="#/admin" data-go="/admin" class="active"><span>▦</span>Admin dashboard</a>
-        <a href="#/live" data-go="/live"><span>☷</span>Public board</a>
-        <a href="#/admin/queue" data-go="/admin/queue"><span>▤</span>Queue operations</a>
-        <a href="#/register" data-go="/register"><span>＋</span>Player check-in</a>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="side-avatar">A</div>
-        <div><b>Administrator</b><small>PickleQue venue</small></div>
-        <button class="side-logout" data-action="logout" title="Sign out">⏻</button>
-      </div>
-    </aside>
+    return `${nav("admin")}
     <div class="main-shell">
       <header class="appbar"><div class="appbar-title">☰ <span>Admin dashboard</span></div><div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div></header>
       <main class="wrap pq-page">
