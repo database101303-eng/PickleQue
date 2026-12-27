@@ -2099,3 +2099,26 @@ tr:hover td {
   .table-wrap td .row { flex-wrap: wrap; }
   #admin-player-search, #admin-player-level { max-width: none !important; width: 100%; }
 }
+
+/* Supplied PickleQue brand asset */
+.pq-brand-image {
+  display:flex; align-items:center; justify-content:center;
+  padding:0 6px 30px !important; min-height:145px;
+}
+.pq-brand-image img {
+  display:block; width:100%; max-width:205px; height:132px;
+  object-fit:contain; border-radius:12px;
+}
+.queue-player-title {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:4px;
+}
+.queue-player-title strong { display:inline !important; }
+.queue-wait {
+  display:inline-flex; align-items:center; color:var(--lime);
+  background:#19271b; border:1px solid #354c29; border-radius:999px;
+  padding:3px 8px; font-size:10px; font-weight:800; white-space:nowrap;
+}
+@media (max-width:560px) {
+  .pq-brand-image { min-height:88px; padding-bottom:16px !important; }
+  .pq-brand-image img { max-width:165px; height:82px; }
+}

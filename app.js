@@ -223,7 +223,7 @@
   /* ---------- Public navigation ---------- */
   function nav(active) {
     return `<aside class="sidebar">
-      <a class="brand" href="#/live" data-go="/live">${logoMark(38)}<span>PickleQue<small>SPORTS OPERATIONS</small></span></a>
+      <a class="brand pq-brand-image" href="#/live" data-go="/live"><img src="assets/pickleque-logo.webp" alt="PickleQue — Queue up. Play on."></a>
       <div class="side-label">OPERATIONS</div>
       <nav class="side-nav">
         <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}"><span>☷</span>Live Queue</a>
@@ -356,10 +356,30 @@
     }
     return list;
   }
-  // The finished players are shuffled among themselves and join the end.
-  // Nobody already waiting is moved.
+  // After a match, mix the full waiting pool for each affected skill level.
+  // Slot capacity and slot identities are retained; only player order changes.
   function queueFinishedPlayers(players) {
-    shuffle(players.slice()).forEach(appendToQueue);
+    const levels = [...new Set(players.map(p => p.level))];
+    players.forEach(p => { p.autoQueued = true; });
+    levels.forEach(level => {
+      const slots = data.stack[level] || (data.stack[level] = []);
+      const returningIds = new Set(players.filter(p => p.level === level).map(p => p.id));
+      const ids = [];
+      slots.forEach(slot => (slot.playerIds || []).forEach(id => {
+        const p = playerById(id);
+        if (p && p.status === "waiting" && !returningIds.has(id)) ids.push(id);
+      }));
+      players.filter(p => p.level === level && p.status === "waiting").forEach(p => ids.push(p.id));
+      shuffle(ids);
+      slots.forEach(slot => { slot.playerIds = []; });
+      let index = 0;
+      while (index < ids.length) {
+        let slot = slots.find(x => x.playerIds.length < 4);
+        if (!slot) slot = createQueueSlot(level);
+        slot.playerIds.push(ids[index++]);
+      }
+      renumberQueues(slots);
+    });
   }
   // Admin only: queue anyone who is waiting and has never been placed
   // (new registrations), after timer-ended matches have been handled.
@@ -523,11 +543,6 @@
 
       ${renderStackingBoard()}
 
-      <div class="section-head" style="margin-top:26px"><div><h2>All queuing players</h2><p>Full FIFO list for both skill levels</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div>
-      <div class="grid display-queues">${queueCard("Novice")}${queueCard("Beginner")}</div>
-
-      <div class="section-head" style="margin-top:26px"><div><h2>On court now</h2><p>Live doubles matches</p></div><span class="pill">${active.length} active</span></div>
-      <div class="grid three">${COURTS.map((c) => (data.active[c] ? matchCard(data.active[c]) : `<div class="card court-card pq-card"><div class="between"><h3>${c}</h3><span class="pill">Available</span></div><div class="court-empty">Ready for next match</div></div>`)).join("")}</div>
     `,
     );
   }
@@ -542,7 +557,7 @@
     }).join("");
     const queueList = level => {
       const list = waiting(level);
-      return `<section class="card pq-card"><div class="section-head"><div><h2>${level} queue</h2><p>${list.length} waiting · Separate FIFO queue</p></div><span class="pill">${list.length}</span></div>${list.length ? list.map((p,i) => `<div class="queue-bigrow"><span class="queue-no">#${i+1}</span>${avatar(p)}<div style="flex:1;min-width:0"><strong>${esc(p.name)}</strong><small>${esc(p.level)} · Approx. ${Math.max(0,Math.ceil((i+1)/12)*20)} min wait</small><small>${waited(p)}</small></div>${i<4?'<span class="pill">NEXT</span>':''}</div>`).join("") : '<div class="empty">No players waiting.</div>'}</section>`;
+      return `<section class="card pq-card"><div class="section-head"><div><h2>${level} queue</h2><p>${list.length} waiting · Separate FIFO queue</p></div><span class="pill">${list.length}</span></div>${list.length ? list.map((p,i) => `<div class="queue-bigrow"><span class="queue-no">#${i+1}</span>${avatar(p)}<div style="flex:1;min-width:0"><div class="queue-player-title"><strong>${esc(p.name)}</strong><span class="queue-wait" data-since="${esc(p.joinedAt || p.createdAt)}">Waiting…</span></div><small>${esc(p.level)} · 🎾 ${Number(p.gamesPlayed || 0)} games played</small></div>${i<4?'<span class="pill">NEXT</span>':''}</div>`).join("") : '<div class="empty">No players waiting.</div>'}</section>`;
     };
     return shell("live", `<div class="display-head"><div><div class="eyebrow">PICKLEQUE · VENUE LIVE BOARD</div><h1>Live Court & Queue Status</h1><p class="muted">Follow the matches and see your place in line.</p></div><div class="row"><span class="pill"><i class="dot"></i> LIVE</span><a class="btn" href="#/register" data-go="/register">＋ Register</a></div></div><div class="between" style="margin-bottom:12px"><div><h2 style="font:800 17px Manrope;margin:0">Courts in play</h2><p class="muted" style="font-size:11px">Three courts · 20-minute sessions</p></div><small class="muted">Last updated ${lastUpdated}</small></div><div class="grid court-grid">${courtCards}</div><div class="section-head" style="margin-top:26px"><div><h2>Waiting players</h2><p>Next players are highlighted in each category.</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div><div class="grid display-queues">${queueList("Novice")}${queueList("Beginner")}</div><div class="footer" style="padding-top:24px">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "");
   }
