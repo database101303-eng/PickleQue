@@ -270,7 +270,14 @@
   };
   const waited = (p) =>
     p.status === "waiting" ? `<span data-since="${esc(p.joinedAt || p.createdAt)}"></span>` : "";
+  const LOCK_MS = 4 * 60 * 60 * 1000;
   function tickWaits() {
+    $$("[data-until]").forEach((el) => {
+      const min = Math.ceil((Number(el.dataset.until) - Date.now()) / 60000);
+      const text = min > 0 ? `You can check in again in ${Math.floor(min / 60)} h ${min % 60} min.` : "You can check in again when your match ends.";
+      if (el.textContent !== text) el.textContent = text;
+      if (min <= 0 && el.dataset.until !== "0") { el.dataset.until = "0"; render(); }
+    });
     $$("[data-clock]").forEach((el) => {
       const sec = Math.max(0, Math.floor((serverNow() - Date.parse(el.dataset.clock)) / 1000));
       const text = "Waiting " + [sec / 3600, (sec % 3600) / 60, sec % 60].map((n) => String(Math.floor(n)).padStart(2, "0")).join(":");
@@ -633,7 +640,12 @@
   }
   function renderRegister() {
     const mine = !isAdminFile && data.players.find((p) => p.code === localStorage.getItem("pq_my_code"));
-    if (mine) return shell("register", `<div class="narrow card form-card pq-card"><h1>You're already registered</h1><p>This device is registered to ${esc(mine.name)} (${esc(mine.code)}).</p><a class="btn" href="#/status?code=${esc(mine.code)}" data-go="/status?code=${esc(mine.code)}">View my status</a></div>`);
+    if (mine) {
+      // devices that registered before this update start their 4 hours now
+      if (!localStorage.getItem("pq_my_time")) localStorage.setItem("pq_my_time", Date.now());
+      const until = Number(localStorage.getItem("pq_my_time")) + LOCK_MS;
+      if (Date.now() < until || mine.status === "playing") return shell("register", `<div class="narrow card form-card pq-card"><h1>You're already signed in</h1><p>This device is checked in as ${esc(mine.name)} (${esc(mine.code)}).</p><p data-until="${until}"></p><a class="btn" href="#/status?code=${esc(mine.code)}" data-go="/status?code=${esc(mine.code)}">View my status</a></div>`);
+    }
     return shell(
       "register",
       `<div class="narrow card form-card pq-card"><div class="eyebrow">Player check-in</div><h1>Ready to play?</h1><p>Join the PickleQue line-up. Choose your level, add a photo if you'd like, and we'll take care of the queue.</p><form id="register-form"><div class="photo-picker"><div id="photo-preview" class="avatar" style="width:64px;height:64px;font-size:17px">PQ</div><div><strong style="font-size:13px">Your player photo</strong><p>JPG, PNG or WEBP · Max 5 MB</p><label for="photo-file">＋ Upload photo</label><input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></div><button type="button" id="remove-photo" class="btn ghost small" style="margin-left:auto">Remove</button></div><div class="field"><label for="player-name">Full name</label><input id="player-name" name="name" placeholder="e.g. Alex Santos" maxlength="60" required autocomplete="name"></div><div class="field"><label for="player-level">Playing level</label><select id="player-level" name="level" required><option value="">Select your level</option><option>Novice</option><option>Beginner</option></select><div class="hint">Novice and Beginner players are queued separately.</div></div><label class="row" style="align-items:flex-start;font-size:11px;color:var(--muted);margin:0 0 18px"><input type="checkbox" required style="margin-top:2px"> I confirm my details are correct and agree to appear on the public queue display.</label><button class="btn" type="submit" style="width:100%">Join the queue <span>→</span></button></form><div id="registration-result"></div></div>`,
@@ -1047,7 +1059,9 @@
     e.preventDefault();
     const name = $("#player-name").value.trim(), level = $("#player-level").value;
     if (!name || !["Novice", "Beginner"].includes(level)) return;
-    if (data.players.some(p => p.name.toLowerCase() === name.toLowerCase() && p.status !== "removed")) { toast("This player is already registered."); return; }
+    // after 4 hours, this device's own old entry no longer blocks its name
+    const expired = !isAdminFile && Date.now() - Number(localStorage.getItem("pq_my_time")) >= LOCK_MS ? localStorage.getItem("pq_my_code") : null;
+    if (data.players.some(p => p.name.toLowerCase() === name.toLowerCase() && p.status !== "removed" && p.code !== expired)) { toast("This player is already registered."); return; }
     const id = uid(), code = "PQ-" + id.slice(0, 6);
     let photoUrl = selectedPhoto;
     if (supabaseClient && selectedPhotoFile) {
@@ -1061,19 +1075,20 @@
     const player = { id, code, name, level, photo: photoUrl, status: "waiting", createdAt: new Date().toISOString() };
     if (supabaseClient) {
       const { data: result, error } = await supabaseClient.rpc("pq_register_player", { p_player: { ...player, deviceId: deviceId() } });
-      if (error?.message?.includes("DEVICE_USED")) { toast("This device has already registered a player. Please ask the admin."); return; }
+      if (error?.message?.includes("DEVICE_USED")) { toast("This device is already signed in. You can check in again 4 hours after your last check-in."); return; }
       if (error) { console.error(error); toast(error.message?.includes("already") ? "This player is already registered." : "Registration could not be saved. Please try again."); return; }
       await refreshCloudState(false);
       const registered = data.players.find(x => x.id === id) || result?.player || player;
       showRegistrationSuccess(registered);
       return;
     }
+    data.players = data.players.filter(p => !(p.code === expired && p.name.toLowerCase() === name.toLowerCase()));
     data.players.push(player); appendToQueue(player); autoAssign(); save(); showRegistrationSuccess(player);
   }
   function showRegistrationSuccess(p) {
     const result = $("#registration-result"); if (!result) return;
     const code = p.code, name = p.name, level = p.level;
-    if (!isAdminFile) localStorage.setItem("pq_my_code", code);
+    if (!isAdminFile) { localStorage.setItem("pq_my_code", code); localStorage.setItem("pq_my_time", Date.now()); }
     const position = p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—");
     const queueSection = ["Novice", "Beginner"].map(lv => {
       const list = waiting(lv);
