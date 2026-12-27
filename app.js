@@ -222,32 +222,25 @@
 
   /* ---------- Public navigation ---------- */
   function nav(active) {
-    return `<aside class="sidebar">
-      <a class="brand pq-brand-image" href="#/live" data-go="/live"><img src="assets/pickleque-logo.webp" alt="PickleQue — Queue up. Play on."></a>
-      <div class="side-label">OPERATIONS</div>
-      <nav class="side-nav">
-        <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}"><span>☷</span>Live Queue</a>
-        <a href="#/register" data-go="/register" class="${active === "register" ? "active" : ""}"><span>＋</span>Player check-in</a>
-        <a href="#/status" data-go="/status" class="${active === "status" ? "active" : ""}"><span>▣</span>Player status</a>
-        ${isAdminFile ? `<a href="#/admin/queue" data-go="/admin/queue" class="${active === "queue" ? "active" : ""}"><span>▤</span>Queue operations</a><a href="#/admin" data-go="/admin"><span>▦</span>Admin dashboard</a>` : ""}
+    return `<header class="pq-topbar">
+      <a class="pq-top-brand" href="#/live" data-go="/live"><img src="assets/pickleque-logo.webp" alt="PickleQue"><span class="sr-only">PickleQue</span></a>
+      <nav class="pq-top-links">
+        <a href="#/live" data-go="/live" class="${active === "live" ? "active" : ""}">⌂ <span>Home</span></a>
+        <a href="#/register" data-go="/register" class="${active === "register" ? "active" : ""}">▦ <span>Register</span></a>
+        <a href="#/tournament" data-go="/tournament">🏆 <span>Tournament</span></a>
+        <a href="#/leaderboard" data-go="/leaderboard">▥ <span>Leaderboard</span></a>
+        <a href="admin.html#/admin" class="pq-admin-link">⚙ <span>Admin</span></a>
       </nav>
-      <div class="sidebar-bottom">
-        <div class="side-avatar">${isAdminFile ? "A" : "P"}</div>
-        <div><b>${isAdminFile ? "Administrator" : "Player portal"}</b><small>PickleQue venue</small></div>
-      </div>
-    </aside>`;
+      <a class="pq-profile" href="#/status" data-go="/status" aria-label="Player status">●</a>
+    </header>`;
   }
 
   function shell(active, content, cls = "") {
     return `${nav(active)}
-    <div class="main-shell">
-      <header class="appbar">
-        <div class="appbar-title">☰ <span>${active === "queue" ? "Queue operations" : active === "live" ? "Live queue" : active === "register" ? "Player registration" : "Player portal"}</span></div>
-        <div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div>
-      </header>
-      <main class="wrap ${cls} pq-page">${content}</main>
-      <div class="footer">© ${new Date().getFullYear()} PickleQue · Scan. Register. Queue. Play.</div>
-    </div>`;
+      <div class="main-shell pq-main-shell">
+        <main class="wrap ${cls} pq-page">${content}</main>
+        <div class="footer">© ${new Date().getFullYear()} PickleQue · Queue up. Play on.</div>
+      </div>`;
   }
 
   /* ---------- Queue helpers ---------- */
@@ -572,18 +565,23 @@
   }
 
   function renderLiveQueue() {
-    const active = activeMatches();
     const lastUpdated = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const courtCards = COURTS.map((court, index) => {
       const m = data.active[court];
       const players = m ? m.playerIds.map(playerById).filter(Boolean) : [];
-      return `<section class="card court-card pq-card"><div class="between"><h3>${court}</h3><span class="pill">${m ? "● PLAYING" : "AVAILABLE"}</span></div>${m ? `<div class="court" style="display:inline-block;margin:12px 0">${esc(m.level)} match</div><div class="match-players">${players.map(p => `<div class="match-player">${avatar(p)}<div><strong>${esc(p.name)}</strong><small style="display:block;color:var(--muted)">${esc(p.level)}</small></div></div>`).join("")}</div><div class="between" style="margin-top:16px"><div><small class="muted">TIME REMAINING</small><div class="display-clock" data-timer="${m.id}">${m.started ? fmtElapsed(m) : "Paused"}</div></div><div style="text-align:right"><small class="muted">EST. COMPLETION</small><strong>${m.endsAt ? new Date(m.endsAt).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "—"}</strong></div></div>` : `<div class="court-empty">Ready for the next match</div>`}</section>`;
+      return `<section class="card court-card pq-card"><div class="between"><h3>${court}</h3><span class="pill">${m ? "● IN PROGRESS" : "READY"}</span></div>${m ? `<div class="court" style="display:inline-block;margin:12px 0">${esc(m.level)} match</div><div class="match-players">${players.map(p => `<div class="match-player">${avatar(p)}<div><strong>${esc(p.name)}</strong><small style="display:block;color:var(--muted)">${esc(p.level)}</small></div></div>`).join("")}</div><div class="between" style="margin-top:16px"><div><small class="muted">TIME</small><div class="display-clock" data-timer="${m.id}">${m.started ? fmtElapsed(m) : "Paused"}</div></div><div style="text-align:right"><small class="muted">GAMES</small><strong>${m.score || "0 - 0"}</strong></div></div>` : `<div class="court-empty">Ready for the next match</div>`}</section>`;
     }).join("");
-    const queueList = level => {
-      const list = waiting(level);
-      return `<section class="card pq-card live-queue-section"><div class="section-head"><div><h2>${level} Player Queue</h2><p>${list.length} waiting · Live waiting list</p></div><span class="pill"><i class="dot"></i> ${list.length} waiting</span></div>${list.length ? `<div class="live-player-grid">${list.map((p,i) => liveQueuePlayerCard(p,i)).join("")}</div>` : '<div class="empty">No players waiting.</div>'}</section>`;
-    };
-    return shell("live", `<div class="display-head"><div><div class="eyebrow">PICKLEQUE · VENUE LIVE BOARD</div><h1>Live Court & Queue Status</h1><p class="muted">Follow the matches and see your place in line.</p></div><div class="row"><span class="pill"><i class="dot"></i> LIVE</span><a class="btn" href="#/register" data-go="/register">＋ Register</a></div></div><div class="between" style="margin-bottom:12px"><div><h2 style="font:800 17px Manrope;margin:0">Courts in play</h2><p class="muted" style="font-size:11px">Three courts · 20-minute sessions</p></div><small class="muted">Last updated ${lastUpdated}</small></div><div class="grid court-grid">${courtCards}</div><div class="section-head" style="margin-top:26px"><div><h2>Waiting players</h2><p>Next players are highlighted in each category.</p></div><span class="pill">${waiting("Novice").length + waiting("Beginner").length} waiting</span></div><div class="grid display-queues">${queueList("Novice")}${queueList("Beginner")}</div><div class="footer" style="padding-top:24px">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "");
+    const inMatch = activeMatches().flatMap(m => (m.playerIds || []).map(playerById).filter(Boolean));
+    const queued = [...waiting("Novice"), ...waiting("Beginner")].sort((a,b) => (a.joinedAt || a.createdAt).localeCompare(b.joinedAt || b.createdAt));
+    const queueCards = queued.length ? queued.map((p,i) => `<article class="live-player-card" style="animation-delay:${i*35}ms">${avatar(p,"avatar live-player-avatar")}<div class="live-player-info"><strong class="live-player-name">${esc(p.name)}</strong><div class="live-player-wait"><span>◷</span><b data-wait-timer="${esc(p.joinedAt || p.createdAt)}">${formatWaitClock(p.joinedAt || p.createdAt)}</b></div><div class="live-player-games"><span>★</span> ${Number(p.gamesPlayed || 0)} ${Number(p.gamesPlayed || 0) === 1 ? "play" : "plays"} · ${esc(p.level)}</div></div></article>`).join("") : '<div class="empty">No players waiting right now.</div>';
+    return shell("live", `
+      <div class="pq-live-heading"><div class="eyebrow">PICKLEQUE · REAL-TIME UPDATES</div><div class="pq-live-subtitle">Live Courts <span class="pq-live-dot"></span><small>Real-Time Updates</small></div><small class="pq-updated">Last updated ${lastUpdated}</small></div>
+      <div class="pq-dashboard-grid">
+        <section class="pq-courts-panel"><div class="pq-courts-grid">${courtCards}</div></section>
+        <aside class="card pq-match-panel"><div class="pq-panel-title">🏆 Players in Match <span class="pill">LIVE</span></div>${inMatch.length ? inMatch.map(p => `<div class="pq-match-person">${avatar(p)}<div><b>${esc(p.name)}</b><small>${Number(p.gamesPlayed || 0)} plays</small></div></div>`).join("") : '<div class="pq-match-empty">No active match players yet.</div>'}</aside>
+      </div>
+      <section class="card pq-live-queue-bottom"><div class="pq-queue-heading"><div><h2>👥 Player Queue <small>(Live Waiting List)</small></h2><p>${queued.length} players waiting · Novice and Beginner</p></div><span class="pill"><i class="dot"></i> LIVE</span></div><div class="pq-queue-horizontal">${queueCards}</div></section>
+      <div class="pq-board-footer">Already registered? <a href="#/status" data-go="/status">Check your player status</a></div>`, "pq-live-page");
   }
 
   function deviceId() {
@@ -637,23 +635,8 @@
     let players = data.players
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return `<aside class="sidebar">
-      <a class="brand" href="#/admin" data-go="/admin">${logoMark(38)}<span>PickleQue<small>ADMIN CONSOLE</small></span></a>
-      <div class="side-label">DASHBOARD</div>
-      <nav class="side-nav">
-        <a href="#/admin" data-go="/admin" class="active"><span>▦</span>Admin dashboard</a>
-        <a href="#/live" data-go="/live"><span>☷</span>Public board</a>
-        <a href="#/admin/queue" data-go="/admin/queue"><span>▤</span>Queue operations</a>
-        <a href="#/register" data-go="/register"><span>＋</span>Player check-in</a>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="side-avatar">A</div>
-        <div><b>Administrator</b><small>PickleQue venue</small></div>
-        <button class="side-logout" data-action="logout" title="Sign out">⏻</button>
-      </div>
-    </aside>
-    <div class="main-shell">
-      <header class="appbar"><div class="appbar-title">☰ <span>Admin dashboard</span></div><div class="appbar-right"><span class="online-dot"></span><span>Live system</span></div></header>
+    return `${nav("admin").replace('href="admin.html#/admin" class="pq-admin-link"','href="#/admin" data-go="/admin" class="pq-admin-link active"')}
+    <div class="main-shell pq-main-shell">
       <main class="wrap pq-page">
         <div class="hero"><div><div class="eyebrow">Control room</div><h1>Admin dashboard</h1><p>Manage your players, matches, and court operations.</p></div><button class="btn secondary" data-action="logout">Sign out ↗</button></div>
         <div class="grid stats">
