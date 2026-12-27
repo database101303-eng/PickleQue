@@ -373,6 +373,13 @@
     if (!slot) slot = createQueueSlot(p.level);
     slot.playerIds.push(p.id);
   }
+  // New players take the first queue with fewer than 4, starting at Queue 1.
+  function placeNewPlayer(p) {
+    p.autoQueued = true;
+    if (stackedIds().has(p.id)) return;
+    const slot = data.stack[p.level].find((s) => s.playerIds.length < 4) || createQueueSlot(p.level);
+    slot.playerIds.push(p.id);
+  }
   function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -395,7 +402,7 @@
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .forEach(p => {
         if (stacked.has(p.id)) p.autoQueued = true;
-        else appendToQueue(p);
+        else placeNewPlayer(p);
         changed = true;
       });
     return changed;
@@ -1083,7 +1090,7 @@
       return;
     }
     data.players = data.players.filter(p => !(p.code === expired && p.name.toLowerCase() === name.toLowerCase()));
-    data.players.push(player); appendToQueue(player); autoAssign(); save(); showRegistrationSuccess(player);
+    data.players.push(player); placeNewPlayer(player); autoAssign(); save(); showRegistrationSuccess(player);
   }
   function showRegistrationSuccess(p) {
     const result = $("#registration-result"); if (!result) return;
