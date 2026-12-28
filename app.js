@@ -1,6 +1,19 @@
 /* PickleQue — existing UI and queue logic with optional Supabase shared state, Auth, Storage and Realtime. */
 (() => {
-  const KEY = "pickleque_data_v1",
+  // Each account has its own queue ("venue"). Admin pages use the signed-in
+  // account's venue; player pages take it from ?v= in the link.
+  const VENUE = document.documentElement.hasAttribute("data-admin")
+    ? Number(localStorage.getItem("pq_admin_venue")) || 0
+    : Number(new URLSearchParams(location.search).get("v")) || 1;
+  // Venue 1 keeps the old storage names so existing devices carry on.
+  const vkey = (k) => (VENUE === 1 ? k : `${k}_${VENUE}`);
+  const publicUrl = (hash) =>
+    location.origin + location.pathname.replace(/admin\.html$/, "") + `?v=${VENUE}` + hash;
+  let signupMode = false;
+  let inventory = null; // null until loaded
+  let sales = [];
+  const peso = (n) => "₱" + Number(n || 0).toLocaleString("en-PH", { maximumFractionDigits: 2 });
+  const KEY = vkey("pickleque_data_v1"),
     SESSION = "pickleque_admin_session";
   const COURTS = ["Court 1", "Court 2", "Court 3"];
   const $ = (s, r = document) => r.querySelector(s),
@@ -103,7 +116,7 @@
   const serverNow = () => Date.now() + serverTimeOffsetMs;
   async function refreshCloudState(shouldRender = true) {
     if (!supabaseClient) return;
-    const { data: row, error } = await supabaseClient.from("pickleque_state").select("data").eq("id", 1).maybeSingle();
+    const { data: row, error } = await supabaseClient.from("pickleque_state").select("data").eq("id", VENUE).maybeSingle();
     if (error) { console.error("PickleQue cloud read:", error); return; }
     if (row?.data) {
       
@@ -113,7 +126,7 @@
     }
     cloudReady = true;
     const busy = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") && document.activeElement.id !== "admin-player-search";
-    if (shouldRender && cloudSig !== drawnSig && route() !== "register" && !busy) render();
+    if (shouldRender && cloudSig !== drawnSig && (route() !== "register" || !$("#player-name")?.value) && !busy) render();
   }
   let saveChain = Promise.resolve();
   const savedRevs = new Map();
@@ -126,7 +139,7 @@
         saveChain = saveChain.then(async () => {
           let rev = snapshot.rev || 0;
           while (savedRevs.has(rev)) rev = savedRevs.get(rev);
-          const { data: res, error } = await supabaseClient.rpc("pq_save_state", { p_data: { ...snapshot, rev } });
+          const { data: res, error } = await supabaseClient.rpc("pq_save_state", { p_venue: VENUE, p_data: { ...snapshot, rev } });
           if (!error && res.rev !== rev) savedRevs.set(rev, res.rev);
           if (error) {
             console.error("PickleQue cloud save:", error);
@@ -148,18 +161,20 @@
     const { data: authData } = await supabaseClient.auth.getSession();
     if (authData?.session) sessionStorage.setItem(SESSION, "yes");
     else sessionStorage.removeItem(SESSION);
+    if (authData?.session && isAdminFile && await switchVenue()) return;
     const localSnapshot = load();
-    const { data: existingRow, error: initialReadError } = await supabaseClient.from("pickleque_state").select("data").eq("id", 1).maybeSingle();
-    if (!initialReadError && existingRow?.data && !(existingRow.data.players || []).length && (localSnapshot.players || []).length && authData?.session?.user?.app_metadata?.role === "admin") {
-      const { error: importError } = await supabaseClient.rpc("pq_save_state", { p_data: localSnapshot });
+    const { data: existingRow, error: initialReadError } = await supabaseClient.from("pickleque_state").select("data").eq("id", VENUE).maybeSingle();
+    if (!initialReadError && existingRow?.data && !(existingRow.data.players || []).length && (localSnapshot.players || []).length && authData?.session) {
+      const { error: importError } = await supabaseClient.rpc("pq_save_state", { p_venue: VENUE, p_data: localSnapshot });
       if (importError) console.error("Legacy local PickleQue import:", importError);
     }
     await refreshCloudState(false);
+    if (authData?.session && isAdminFile) await loadAccountData(authData.session);
     cloudChannel = supabaseClient.channel("pickleque-live-state")
-      .on("postgres_changes", { event: "*", schema: "public", table: "pickleque_state", filter: "id=eq.1" }, async () => {
+      .on("postgres_changes", { event: "*", schema: "public", table: "pickleque_state", filter: `id=eq.${VENUE}` }, async () => {
         await refreshCloudState(true);
       }).subscribe();
-    if (route() !== "register") render();
+    if (route() !== "register" || !$("#player-name")?.value) render();
   }
   function toast(msg) {
     let t = $(".toast");
@@ -570,17 +585,17 @@
     $("#q1-alert")?.remove();
   }
   function watchQueueOne() {
-    const code = localStorage.getItem("pq_watch_code");
+    const code = localStorage.getItem(vkey("pq_watch_code"));
     const p = code && data.players.find((x) => x.code.toUpperCase() === code);
     if (!p) return;
     const inFirst = p.status === "waiting" && ["Novice", "Beginner"].some((lv) => data.stack[lv][0]?.playerIds.includes(p.id));
     if (!inFirst) {
-      localStorage.removeItem("pq_alerted");
+      localStorage.removeItem(vkey("pq_alerted"));
       closeAlert();
       return;
     }
-    if (localStorage.getItem("pq_alerted") === code) return;
-    localStorage.setItem("pq_alerted", code);
+    if (localStorage.getItem(vkey("pq_alerted")) === code) return;
+    localStorage.setItem(vkey("pq_alerted"), code);
     const box = document.createElement("div");
     box.id = "q1-alert";
     box.setAttribute("role", "alertdialog");
@@ -646,16 +661,16 @@
     return id;
   }
   function renderRegister() {
-    const mine = !isAdminFile && data.players.find((p) => p.code === localStorage.getItem("pq_my_code"));
+    const mine = !isAdminFile && data.players.find((p) => p.code === localStorage.getItem(vkey("pq_my_code")));
     if (mine) {
       // devices that registered before this update start their 4 hours now
-      if (!localStorage.getItem("pq_my_time")) localStorage.setItem("pq_my_time", Date.now());
-      const until = Number(localStorage.getItem("pq_my_time")) + LOCK_MS;
+      if (!localStorage.getItem(vkey("pq_my_time"))) localStorage.setItem(vkey("pq_my_time"), Date.now());
+      const until = Number(localStorage.getItem(vkey("pq_my_time"))) + LOCK_MS;
       if (Date.now() < until || mine.status === "playing") return shell("register", `<div class="narrow card form-card pq-card"><h1>You're already signed in</h1><p>This device is checked in as ${esc(mine.name)} (${esc(mine.code)}).</p><p data-until="${until}"></p><a class="btn" href="#/status?code=${esc(mine.code)}" data-go="/status?code=${esc(mine.code)}">View my status</a></div>`);
     }
     return shell(
       "register",
-      `<div class="narrow card form-card pq-card"><div class="eyebrow">Player check-in</div><h1>Ready to play?</h1><p>Join the PickleQue line-up. Choose your level, add a photo if you'd like, and we'll take care of the queue.</p><form id="register-form"><div class="photo-picker"><div id="photo-preview" class="avatar" style="width:64px;height:64px;font-size:17px">PQ</div><div><strong style="font-size:13px">Your player photo</strong><p>JPG, PNG or WEBP · Max 5 MB</p><label for="photo-file">＋ Upload photo</label><input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></div><button type="button" id="remove-photo" class="btn ghost small" style="margin-left:auto">Remove</button></div><div class="field"><label for="player-name">Full name</label><input id="player-name" name="name" placeholder="e.g. Alex Santos" maxlength="60" required autocomplete="name"></div><div class="field"><label for="player-level">Playing level</label><select id="player-level" name="level" required><option value="">Select your level</option><option>Novice</option><option>Beginner</option></select><div class="hint">Novice and Beginner players are queued separately.</div></div><label class="row" style="align-items:flex-start;font-size:11px;color:var(--muted);margin:0 0 18px"><input type="checkbox" required style="margin-top:2px"> I confirm my details are correct and agree to appear on the public queue display.</label><button class="btn" type="submit" style="width:100%">Join the queue <span>→</span></button></form><div id="registration-result"></div></div>`,
+      `<div class="narrow card form-card pq-card"><div class="eyebrow">Player check-in</div><h1>Ready to play?</h1><p>Join the PickleQue line-up. Choose your level, add a photo if you'd like, and we'll take care of the queue.</p>${data.rates ? `<div class="notice">Open play: <b>${peso(data.rates.openPlay)}</b> per player · Court rental: <b>${peso(data.rates.rental)}</b> per hour</div>` : ""}<form id="register-form"><div class="photo-picker"><div id="photo-preview" class="avatar" style="width:64px;height:64px;font-size:17px">PQ</div><div><strong style="font-size:13px">Your player photo</strong><p>JPG, PNG or WEBP · Max 5 MB</p><label for="photo-file">＋ Upload photo</label><input id="photo-file" type="file" accept="image/jpeg,image/png,image/webp"></div><button type="button" id="remove-photo" class="btn ghost small" style="margin-left:auto">Remove</button></div><div class="field"><label for="player-name">Full name</label><input id="player-name" name="name" placeholder="e.g. Alex Santos" maxlength="60" required autocomplete="name"></div><div class="field"><label for="player-level">Playing level</label><select id="player-level" name="level" required><option value="">Select your level</option><option>Novice</option><option>Beginner</option></select><div class="hint">Novice and Beginner players are queued separately.</div></div><label class="row" style="align-items:flex-start;font-size:11px;color:var(--muted);margin:0 0 18px"><input type="checkbox" required style="margin-top:2px"> I confirm my details are correct and agree to appear on the public queue display.</label><button class="btn" type="submit" style="width:100%">Join the queue <span>→</span></button></form><div id="registration-result"></div></div>`,
       "",
     );
   }
@@ -673,14 +688,17 @@
       <div class="login-card pq-login">
         <img class="login-brand" src="logo.png" alt="PickleQue">
         <div class="eyebrow">Restricted access</div>
-        <h1>Admin sign in</h1>
+        <h1>${signupMode ? "Create account" : "Admin sign in"}</h1>
         <p>Manage registrations, queues, matches, and courts.</p>
         <form id="login-form">
           <div class="field"><label>Admin email</label><input name="email" type="email" required autocomplete="username" placeholder="admin@example.com"></div>
-          <div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password" placeholder="Enter password"></div>
-          <button class="btn" style="width:100%">Sign in →</button>
+          <div class="field"><label>Password</label><input name="password" type="password" required minlength="${signupMode ? 8 : 1}" autocomplete="${signupMode ? "new-password" : "current-password"}" placeholder="${signupMode ? "At least 8 characters" : "Enter password"}"></div>
+          ${signupMode ? `<div class="field"><label>Court rental (₱ per hour)</label><input name="rental" type="number" min="0" step="0.01" required></div>
+          <div class="field"><label>Open play (₱ per player)</label><input name="openPlay" type="number" min="0" step="0.01" required></div>` : ""}
+          <button class="btn" style="width:100%">${signupMode ? "Sign up" : "Sign in"} →</button>
         </form>
-        <div class="notice">Admin access uses Supabase Auth. Only accounts granted the <b>admin</b> application role can manage PickleQue.</div>
+        <button type="button" class="btn secondary" data-action="toggle-signup" style="width:100%;margin-top:10px">${signupMode ? "I already have an account" : "Create an account"}</button>
+        <div class="notice">Each account has its own separate players, queues and courts.</div>
         <a href="#/queue" data-go="/queue" class="login-back">← Back to live queue</a>
       </div>
     </div>`;
@@ -704,8 +722,11 @@
           <div class="card stat pq-card"><div class="stat-label">On court</div><div class="stat-value">${activeMatches().length * 4}</div><div class="stat-note">Players in active matches</div></div>
           <div class="card stat pq-card"><div class="stat-label">Completed matches</div><div class="stat-value">${data.history.length}</div><div class="stat-note">Session history</div></div>
         </div>
-        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register")}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Player registration QR</h2><p class="muted" style="font-size:12px">Scan to open the self-registration page on a phone.</p><code>${esc(publicUrl("#/register"))}</code></div><div id="registration-qr" class="qr-box" style="min-width:170px;min-height:170px"></div></div></section>
         <section class="card pq-card" style="margin-bottom:18px"><div class="between"><div><h2 style="font:800 17px Manrope;margin:0">Queue automation</h2><p class="muted" style="font-size:12px">Manual mode: registration never sends players to courts automatically. Admin controls every queue and court assignment.</p></div><button class="btn ${data.paused ? "" : "secondary"}" data-action="toggle-pause">${data.paused ? "▶ Enable queue" : "Ⅱ Pause queue"}</button></div></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="section-head"><div><h2>Prices</h2><p>Court rental per hour · Open play per player</p></div></div><form id="rates-form" class="row" style="align-items:flex-end;flex-wrap:wrap"><label>Court rental (₱)<input data-keep="rental" name="rental" type="number" min="0" step="0.01" required value="${esc(data.rates?.rental ?? "")}"></label><label>Open play (₱)<input data-keep="openPlay" name="openPlay" type="number" min="0" step="0.01" required value="${esc(data.rates?.openPlay ?? "")}"></label><button class="btn small">Save prices</button></form></section>
+        <section class="card pq-card" style="margin-bottom:18px"><div class="section-head"><div><h2>Inventory</h2><p>Paddles, balls, drinks and other items</p></div></div><form id="inv-form" class="row" style="align-items:flex-end;flex-wrap:wrap;margin-bottom:12px"><label>Item<input data-keep="item" name="name" maxlength="60" required></label><label>Quantity<input data-keep="qty" name="qty" type="number" min="0" step="1" required></label><label>Price (₱)<input data-keep="price" name="price" type="number" min="0" step="0.01" required></label><button class="btn small">+ Add item</button></form><div class="table-wrap"><table><thead><tr><th>Item</th><th>Quantity</th><th>Price</th><th></th></tr></thead><tbody>${inventory?.length ? inventory.map((x) => `<tr><td>${esc(x.name)}</td><td>${Number(x.qty)}</td><td>${peso(x.price)}</td><td><div class="row"><button class="btn small ghost" data-action="inv-minus" data-id="${x.id}" aria-label="Remove one">−</button><button class="btn small ghost" data-action="inv-plus" data-id="${x.id}" aria-label="Add one">+</button><button class="btn small" data-action="inv-sell" data-id="${x.id}">Sell</button><button class="btn small secondary" data-action="inv-rent" data-id="${x.id}">Rent${x.rentFee != null ? " " + peso(x.rentFee) : ""}</button><button class="btn small danger" data-action="inv-delete" data-id="${x.id}" aria-label="Delete item">×</button></div></td></tr>`).join("") : `<tr><td colspan="4" class="muted">${inventory ? "No items yet." : "Loading…"}</td></tr>`}</tbody></table></div></section>
+        ${salesSection()}
         <div class="grid two">
           <section class="card pq-card"><div class="section-head"><div><h2>Novice queue</h2><p>FIFO · ${waiting("Novice").length} waiting</p></div><button class="btn small secondary" data-action="make-manual" data-level="Novice">Create match</button></div><div class="queue-list">${
             waiting("Novice").length
@@ -742,7 +763,7 @@
     if (adminPage && !isAdminFile) {
       const paths = { admin: "/admin", login: "/admin/login", queue: "/admin/queue", live: "/live", register: "/register", status: "/status" };
       const hash = location.hash.startsWith("#/") ? location.hash : "#" + paths[r];
-      location.replace("admin.html" + hash);
+      location.replace("admin.html" + location.search + hash);
       return;
     }
     const samePage = r === drawnRoute;
@@ -752,6 +773,7 @@
     const search = $("#admin-player-search")?.value || "";
     const level = $("#admin-player-level")?.value || "all";
     const typing = document.activeElement?.id === "admin-player-search";
+    const drafts = $$("[data-keep]").filter((el) => el.value !== el.defaultValue).map((el) => [el.dataset.keep, el.value]);
     app.innerHTML =
       r === "register"
         ? renderRegister()
@@ -773,8 +795,9 @@
       page.classList.add("pq-enter");
     }
     if (r === "admin" && window.QRCode && $("#registration-qr")) {
-      try { new QRCode($("#registration-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/register", width: 140, height: 140 }); } catch {}
+      try { new QRCode($("#registration-qr"), { text: publicUrl("#/register"), width: 140, height: 140 }); } catch {}
     }
+    drafts.forEach(([k, v]) => { const el = $(`[data-keep="${k}"]`); if (el) el.value = v; });
     bind();
     tickWaits();
     if (r === "admin" && $("#admin-player-search")) {
@@ -837,6 +860,8 @@
       if (e.target.id === "register-form") register(e);
       else if (e.target.id === "status-form") checkStatus(e);
       else if (e.target.id === "login-form") login(e);
+      else if (e.target.id === "rates-form") saveRates(e);
+      else if (e.target.id === "inv-form") addItem(e);
     });
 
     const filterAdminPlayers = () => {
@@ -1067,7 +1092,7 @@
     const name = $("#player-name").value.trim(), level = $("#player-level").value;
     if (!name || !["Novice", "Beginner"].includes(level)) return;
     // after 4 hours, this device's own old entry no longer blocks its name
-    const expired = !isAdminFile && Date.now() - Number(localStorage.getItem("pq_my_time")) >= LOCK_MS ? localStorage.getItem("pq_my_code") : null;
+    const expired = !isAdminFile && Date.now() - Number(localStorage.getItem(vkey("pq_my_time"))) >= LOCK_MS ? localStorage.getItem(vkey("pq_my_code")) : null;
     if (data.players.some(p => p.name.toLowerCase() === name.toLowerCase() && p.status !== "removed" && p.code !== expired)) { toast("This player is already registered."); return; }
     const id = uid(), code = "PQ-" + id.slice(0, 6);
     let photoUrl = selectedPhoto;
@@ -1081,7 +1106,7 @@
     }
     const player = { id, code, name, level, photo: photoUrl, status: "waiting", createdAt: new Date().toISOString() };
     if (supabaseClient) {
-      const { data: result, error } = await supabaseClient.rpc("pq_register_player", { p_player: { ...player, deviceId: deviceId() } });
+      const { data: result, error } = await supabaseClient.rpc("pq_register_player", { p_venue: VENUE, p_player: { ...player, deviceId: deviceId() } });
       if (error?.message?.includes("DEVICE_USED")) { toast("This device is already signed in. You can check in again 4 hours after your last check-in."); return; }
       if (error) { console.error(error); toast(error.message?.includes("already") ? "This player is already registered." : "Registration could not be saved. Please try again."); return; }
       await refreshCloudState(false);
@@ -1095,7 +1120,7 @@
   function showRegistrationSuccess(p) {
     const result = $("#registration-result"); if (!result) return;
     const code = p.code, name = p.name, level = p.level;
-    if (!isAdminFile) { localStorage.setItem("pq_my_code", code); localStorage.setItem("pq_my_time", Date.now()); }
+    if (!isAdminFile) { localStorage.setItem(vkey("pq_my_code"), code); localStorage.setItem(vkey("pq_my_time"), Date.now()); }
     const position = p.status === "playing" ? "Match assigned" : "#" + (queuePosition(p) || "—");
     const queueSection = ["Novice", "Beginner"].map(lv => {
       const list = waiting(lv);
@@ -1103,7 +1128,7 @@
     }).join("");
     const m = activeMatches().find(x => x.id === p.matchId);
     result.innerHTML = `<div class="success-panel pq-pop"><div class="success-icon">✓</div><div class="eyebrow">Player check-in complete</div><h2 style="font:800 22px Manrope;margin:8px 0">Welcome, ${esc(name)}!</h2><p class="muted" style="font-size:12px">You are now checked in. Your live queue and player status are shown below.</p><div class="ticket"><div class="between"><span class="eyebrow">Your queue ticket</span><span class="pill">${esc(level)}</span></div><div class="ticket-number">${esc(code)}</div><div class="ticket-grid"><div><small>QUEUE POSITION</small><strong>${position}</strong></div><div><small>PLAYER STATUS</small><strong>${esc(statusLabel(p))}</strong></div></div><div id="player-qr" class="qr-box" style="margin-top:15px"></div></div><div class="card pq-card" style="text-align:left;padding:16px;margin-top:12px"><div class="between"><strong>My player status</strong><span class="pill">${esc(statusLabel(p))}</span></div><h2 style="font:800 24px Manrope;margin:12px 0 4px">${p.status === "waiting" ? (queuePosition(p) ? "#"+queuePosition(p) : "Waiting") : p.status === "playing" ? "On court" : esc(statusLabel(p))}</h2><p class="muted" style="font-size:12px;margin:0">${m ? `${esc(m.court)} · ${esc(m.level)} match` : "Your queue position will update as players are assigned."}</p>${queueInfo(p)}<a class="btn" href="#/status?code=${encodeURIComponent(code)}" data-go="/status?code=${encodeURIComponent(code)}" style="width:100%;margin-top:14px">Open full player status →</a></div><div style="text-align:left;margin-top:20px"><div class="section-head"><div><h2>Live queue</h2><p>Current waiting players by category</p></div><span class="pill"><i class="dot"></i> Live</span></div>${queueSection}</div></div>`;
-    try { if (window.QRCode) new QRCode($("#player-qr"), { text: location.origin + location.pathname.replace(/admin\.html$/, "") + "#/status?code=" + encodeURIComponent(code), width: 140, height: 140 }); } catch {}
+    try { if (window.QRCode) new QRCode($("#player-qr"), { text: publicUrl("#/status?code=" + encodeURIComponent(code)), width: 140, height: 140 }); } catch {}
     const rf = $("#register-form"); if (rf) { rf.reset(); rf.classList.add("hidden"); }
     selectedPhoto = ""; selectedPhotoFile = null;
     const prev = $("#photo-preview"); if (prev) prev.textContent = "PQ";
@@ -1122,7 +1147,7 @@
       return;
     }
     if (!isAdminFile) {
-      localStorage.setItem("pq_watch_code", code);
+      localStorage.setItem(vkey("pq_watch_code"), code);
       setTimeout(watchQueueOne);
     }
     let pos = queuePosition(p),
@@ -1143,30 +1168,147 @@
     tickWaits();
   }
 
+  // Loads the signed-in account's own queue, creating it the first time.
+  async function switchVenue() {
+    const { data: venue, error } = await supabaseClient.rpc("pq_my_venue");
+    if (error) { console.error(error); toast("Could not load your queue. Run supabase-accounts.sql."); return false; }
+    if (Number(venue) === VENUE) return false;
+    localStorage.setItem("pq_admin_venue", venue);
+    location.reload();
+    return true;
+  }
+  async function loadAccountData(session) {
+    // prices typed at sign-up are saved the first time the account signs in
+    const rates = session.user.user_metadata?.rates;
+    if (cloudReady && !data.rates && rates) { data.rates = rates; save(); }
+    const { data: row, error } = await supabaseClient.from("pq_inventory").select("items,sales").eq("venue_id", VENUE).maybeSingle();
+    if (error) { console.error(error); toast("Could not load inventory. Run supabase-sales.sql."); return; }
+    inventory = row?.items || [];
+    sales = row?.sales || [];
+  }
+  // Reads the latest stock and sales first, so another device's changes are kept.
+  let inventoryChain = Promise.resolve();
+  function changeInventory(change) {
+    const run = inventoryChain.then(async () => {
+      if (!inventory) { toast("Inventory has not loaded yet."); return false; }
+      const { data: row, error: readError } = await supabaseClient.from("pq_inventory").select("items,sales").eq("venue_id", VENUE).maybeSingle();
+      if (readError) { console.error(readError); toast("Inventory could not be saved."); return false; }
+      const next = change(row?.items || [], row?.sales || []);
+      if (!next) return false;
+      const { error } = await supabaseClient.from("pq_inventory").upsert({ venue_id: VENUE, ...next });
+      if (error) { console.error(error); toast("Inventory could not be saved."); return false; }
+      inventory = next.items;
+      sales = next.sales;
+      render();
+      return true;
+    });
+    inventoryChain = run.catch(console.error);
+    return run;
+  }
+  function inventoryAction(a, id) {
+    if (a === "inv-sell" || a === "inv-rent") {
+      const type = a === "inv-rent" ? "rental" : "sale";
+      const shown = inventory?.find((x) => x.id === id);
+      if (!shown) return;
+      let fee = shown.rentFee;
+      if (type === "rental" && fee == null) {
+        const answer = prompt("Rental fee for " + shown.name + " (₱)");
+        if (answer === null) return;
+        fee = Number(answer);
+        if (!answer.trim() || !(fee >= 0)) { toast("Enter a valid fee."); return; }
+      }
+      changeInventory((items, list) => {
+        const item = items.find((x) => x.id === id);
+        if (!item || item.qty < 1) { toast("Out of stock."); return null; }
+        return {
+          items: items.map((x) => x.id === id ? { ...x, qty: x.qty - 1, ...(type === "rental" ? { rentFee: fee } : {}) } : x),
+          sales: [{ id: uid(), itemId: id, name: item.name, type, amount: type === "rental" ? fee : item.price, at: new Date().toISOString() }, ...list],
+        };
+      });
+    } else if (a === "inv-return" || a === "inv-undo") {
+      if (a === "inv-undo" && !confirm("Undo this record?")) return;
+      changeInventory((items, list) => {
+        const record = list.find((x) => x.id === id);
+        if (!record || (a === "inv-return" && record.returnedAt)) return null;
+        // a returned rental is already back in stock
+        const restock = record.returnedAt ? 0 : 1;
+        return {
+          items: items.map((x) => x.id === record.itemId ? { ...x, qty: x.qty + restock } : x),
+          sales: a === "inv-undo" ? list.filter((x) => x.id !== id) : list.map((x) => x.id === id ? { ...x, returnedAt: new Date().toISOString() } : x),
+        };
+      });
+    } else {
+      const item = inventory?.find((x) => x.id === id);
+      if (!item || (a === "inv-delete" && !confirm("Delete " + item.name + "?"))) return;
+      changeInventory((items, list) => ({
+        items: a === "inv-delete"
+          ? items.filter((x) => x.id !== id)
+          : items.map((x) => x.id === id ? { ...x, qty: Math.max(0, x.qty + (a === "inv-plus" ? 1 : -1)) } : x),
+        sales: list,
+      }));
+    }
+  }
+  const dayOf = (iso) => new Date(iso).toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
+  function salesSection() {
+    const today = dayOf(new Date().toISOString());
+    const days = {};
+    for (const x of sales) {
+      const d = (days[dayOf(x.at)] ||= { sale: 0, rental: 0 });
+      d[x.type] += Number(x.amount);
+    }
+    const t = days[today] || { sale: 0, rental: 0 };
+    const list = sales.filter((x) => dayOf(x.at) === today || (x.type === "rental" && !x.returnedAt));
+    return `<section class="card pq-card" style="margin-bottom:18px"><div class="section-head"><div><h2>Sales and rentals</h2><p>Today: <b>${peso(t.sale + t.rental)}</b> · Sales ${peso(t.sale)} · Rentals ${peso(t.rental)}</p></div><button class="btn small secondary" data-action="sales-csv">↓ Export sales</button></div>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Item</th><th>Type</th><th>Amount</th><th></th></tr></thead><tbody>${list.length ? list.map((x) => `<tr><td>${new Date(x.at).toLocaleString()}</td><td>${esc(x.name)}</td><td>${x.type === "rental" ? (x.returnedAt ? "Rental, returned" : "Rental, still out") : "Sale"}</td><td>${peso(x.amount)}</td><td><div class="row">${x.type === "rental" && !x.returnedAt ? `<button class="btn small secondary" data-action="inv-return" data-id="${x.id}">Returned</button>` : ""}<button class="btn small ghost" data-action="inv-undo" data-id="${x.id}">Undo</button></div></td></tr>`).join("") : '<tr><td colspan="5" class="muted">Nothing recorded today.</td></tr>'}</tbody></table></div>
+      <h3>Daily totals</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Sales</th><th>Rentals</th><th>Total</th></tr></thead><tbody>${Object.keys(days).sort().reverse().slice(0, 14).map((d) => `<tr><td>${d}</td><td>${peso(days[d].sale)}</td><td>${peso(days[d].rental)}</td><td><b>${peso(days[d].sale + days[d].rental)}</b></td></tr>`).join("") || '<tr><td colspan="4" class="muted">No sales yet.</td></tr>'}</tbody></table></div></section>`;
+  }
+  async function addItem(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target), name = String(fd.get("name")).trim();
+    if (!name) return;
+    const form = e.target;
+    const item = { id: uid(), name, qty: Number(fd.get("qty")), price: Number(fd.get("price")) };
+    form.reset();
+    if (!(await changeInventory((items, list) => ({ items: [...items, item], sales: list })))) toast("Item was not added. Please try again.");
+  }
+  function saveRates(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    data.rates = { rental: Number(fd.get("rental")), openPlay: Number(fd.get("openPlay")) };
+    e.target.reset();
+    if (save()) { render(); toast("Prices saved."); }
+  }
   async function login(e) {
     e.preventDefault();
     if (!supabaseClient) { toast("Configure Supabase before enabling admin sign-in."); return; }
     const fd = new FormData(e.target);
-    const { data: auth, error } = await supabaseClient.auth.signInWithPassword({ email: fd.get("email"), password: fd.get("password") });
-    if (error || !auth?.user) { toast("Sign-in failed. Check your Supabase admin account."); return; }
-    const role = auth.user.app_metadata?.role;
-    if (role !== "admin") { await supabaseClient.auth.signOut(); toast("This account is not authorized as a PickleQue admin."); return; }
-    const localSnapshot = load();
-    const { data: cloudRow } = await supabaseClient.from("pickleque_state").select("data").eq("id", 1).maybeSingle();
-    if (cloudRow?.data && !(cloudRow.data.players || []).length && (localSnapshot.players || []).length) {
-      const { error: importError } = await supabaseClient.rpc("pq_save_state", { p_data: localSnapshot });
-      if (importError) console.error("Legacy local PickleQue import:", importError);
-    }
-    sessionStorage.setItem(SESSION, "yes"); go("/admin");
+    const creds = { email: fd.get("email"), password: fd.get("password") };
+    const { data: auth, error } = signupMode
+      ? await supabaseClient.auth.signUp({ ...creds, options: { emailRedirectTo: location.origin + location.pathname, data: { rates: { rental: Number(fd.get("rental")), openPlay: Number(fd.get("openPlay")) } } } })
+      : await supabaseClient.auth.signInWithPassword(creds);
+    if (error) { console.error(error); toast(signupMode ? error.message : "Sign-in failed. Check your email and password."); return; }
+    if (!auth?.session) { toast("Check your email to confirm your account, then sign in."); signupMode = false; render(); return; }
+    signupMode = false;
+    sessionStorage.setItem(SESSION, "yes");
+    history.replaceState({}, "", "#/admin");
+    if (!(await switchVenue())) { await refreshCloudState(false); await loadAccountData(auth.session); render(); }
   }
 
   function action(a, id, level, slotId, court) {
     let p = playerById(id);
 
+    if (a === "toggle-signup") {
+      signupMode = !signupMode;
+      render();
+      return;
+    }
     if (a === "logout") {
       sessionStorage.removeItem(SESSION);
-      if (supabaseClient) supabaseClient.auth.signOut();
-      go("/admin/login");
+      localStorage.removeItem("pq_admin_venue");
+      Promise.resolve(supabaseClient?.auth.signOut()).finally(() => {
+        history.replaceState({}, "", "#/admin/login");
+        location.reload();
+      });
       return;
     }
 
@@ -1411,6 +1553,13 @@
     }
 
     /* ---- Existing dashboard / admin / queue actions ---- */
+    if (a.startsWith("inv-")) { inventoryAction(a, id); return; }
+    if (a === "sales-csv") {
+      downloadCSV([["Date", "Time", "Item", "Type", "Amount", "Returned"],
+        ...sales.map((x) => [dayOf(x.at), new Date(x.at).toLocaleTimeString(), x.name, x.type, x.amount, x.returnedAt || ""])],
+        "pickleque-sales.csv");
+      return;
+    }
     if (a === "toggle-pause") {
       data.paused = !data.paused;
       save();
@@ -1605,7 +1754,7 @@
           "Clear all players and matches from this browser? This cannot be undone.",
         )
       ) {
-        data = defaultData();
+        data = { ...defaultData(), rates: data.rates, rev: data.rev };
         save();
         render();
       }
@@ -1632,7 +1781,8 @@
     if (route() === "queue" || route() === "admin") render();
   }
   if (supabaseClient) setInterval(async () => {
-    const { data: nextState, error } = await supabaseClient.rpc("pq_process_queue");
+    if (!VENUE || route() === "login" || (isAdminFile && sessionStorage.getItem(SESSION) !== "yes")) return;
+    const { data: nextState, error } = await supabaseClient.rpc("pq_process_queue", { p_venue: VENUE });
     if (error) { console.error("PickleQue queue processor:", error); return; }
     if (nextState) {
       if (nextState.serverNow) serverTimeOffsetMs = Date.parse(nextState.serverNow) - Date.now();
