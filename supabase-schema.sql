@@ -1,7 +1,4 @@
--- PickleQue Supabase integration migration
--- Run in Supabase SQL Editor after configuring supabase-config.js.
--- The uploaded app had no database schema, so this migration adds a single shared
--- state document to preserve the existing app's data shape and queue features.
+-- Base tables, functions and storage. Run this first.
 
 create extension if not exists pgcrypto;
 
@@ -150,4 +147,7 @@ create policy "Admin delete player photos" on storage.objects for delete to auth
   using (bucket_id = 'player-photos' and coalesce(auth.jwt()->'app_metadata'->>'role','') = 'admin');
 
 -- Enable Realtime for the shared state row.
-alter publication supabase_realtime add table public.pickleque_state;
+do $$ begin
+  alter publication supabase_realtime add table public.pickleque_state;
+exception when duplicate_object then null;
+end $$;
